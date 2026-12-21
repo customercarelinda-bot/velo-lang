@@ -1,0 +1,47 @@
+### Loopback only. Ephemeral ports permit concurrent test runs.
+import std.net as net
+import std.async as jobs
+from std.net import HttpRequest, HttpResponse
+from std.test import assert_eq, assert
+
+fn handler(req: HttpRequest) -> HttpResponse:
+    return HttpResponse(201, f"{req.method} {req.path} {req.body}")
+
+fn exercise() -> Result[Int, String]:
+    let listener = net.tcp_listen("127.0.0.1", 0)?
+    let client = net.tcp_connect("127.0.0.1", listener.port())?
+    let peer = listener.accept()?
+    assert_eq(client.send("hello")?, 5)
+    assert_eq(peer.read_exact(5)?, "hello")
+    assert_eq(peer.send_bytes([255])?, 1)
+    let bytes = client.recv_bytes(1)?
+    assert_eq(bytes[0], 255)
+    client.close()?
+    peer.close()?
+
+    let left = net.udp_bind("127.0.0.1", 0)?
+    let right = net.udp_bind("127.0.0.1", 0)?
+    assert_eq(left.send_to(right.address(), "ping")?, 4)
+    let packet = right.recv_from()?
+    assert_eq(packet.peer, left.address())
+    assert_eq(packet.data, "ping")
+    right.send_to(packet.peer, "pong")?
+    let reply = left.recv_from()?
+    assert_eq(reply.data, "pong")
+
+    let url = f"http://127.0.0.1:{listener.port()}/hello"
+    let task = jobs.spawn(lambda () => net.http_serve_once(listener, handler))
+    let response = net.http_request("POST", url, "Velo")?
+    assert_eq(response.status, 201)
+    assert_eq(response.body, "POST /hello Velo")
+    assert_eq(jobs.join(task)?, 201)
+    return Ok(1)
+
+fn main():
+    match exercise():
+        case Ok(n):
+            assert_eq(n, 1)
+        case Err(message):
+            print(message)
+            assert(false)
+    print("std.net ok")

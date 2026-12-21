@@ -1,0 +1,19 @@
+import std.text as text
+from std.test import assert_eq
+
+fn main():
+    src = "青🐈x"
+    assert_eq(text.byte_len(ref src), 8)
+    glyphs = [ch for ch in text.chars(src)]
+    assert_eq(glyphs.len(), 3)
+    assert_eq(glyphs[0], '青')
+    assert_eq(glyphs[1], '🐈')
+    assert_eq(glyphs[2], 'x')
+    var seen = 0
+    for ch in text.chars(src):
+        assert_eq(ch, glyphs[seen])
+        seen = seen + 1
+    for ch in text.chars(""):
+        seen = seen + 1
+    assert_eq(seen, 3)
+    print("std.text ok")

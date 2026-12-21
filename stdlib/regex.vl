@@ -1,0 +1,65 @@
+### Patterns compile once and can be reused across inputs.
+@extern("velo_std_regex_compile")
+pub fn compile(pattern: String) -> Result[Regex, String]
+
+@extern("velo_std_regex_escape")
+pub fn escape(literal: String) -> String
+
+@extern("velo_std_regex_match")
+fn matches_text(pattern: Regex, text: String) -> Bool
+
+@extern("velo_std_regex_find")
+fn first_match(pattern: Regex, text: String) -> Option[String]
+
+@extern("velo_std_regex_all")
+fn all_matches(pattern: Regex, text: String) -> Vec[String]
+
+@extern("velo_std_regex_split")
+fn split_text(pattern: Regex, text: String) -> Vec[String]
+
+@extern("velo_std_regex_replace")
+fn substitute(pattern: Regex, text: String, replacement: String) -> String
+
+@extern("velo_std_regex_group")
+fn capture_group(pattern: Regex, text: String, index: Int) -> Option[String]
+
+impl Regex:
+    pub fn is_match(ref self, text: String) -> Bool:
+        return matches_text(self, text)
+
+    pub fn find(ref self, text: String) -> Option[String]:
+        return first_match(self, text)
+
+    pub fn find_all(ref self, text: String) -> Vec[String]:
+        return all_matches(self, text)
+
+    pub fn split(ref self, text: String) -> Vec[String]:
+        return split_text(self, text)
+
+    ### Replacement templates accept $1 or $name and $$ for a literal dollar sign.
+    pub fn replace(ref self, text: String, replacement: String) -> String:
+        return substitute(self, text, replacement)
+
+    ### Group zero is the full match. An absent capture returns none.
+    pub fn group(ref self, text: String, index: Int) -> Option[String]:
+        return capture_group(self, text, index)
+
+pub fn is_match(pattern: String, text: String) -> Result[Bool, String]:
+    let re = compile(pattern)?
+    return Ok(re.is_match(text))
+
+pub fn find(pattern: String, text: String) -> Result[Option[String], String]:
+    let re = compile(pattern)?
+    return Ok(re.find(text))
+
+pub fn find_all(pattern: String, text: String) -> Result[Vec[String], String]:
+    let re = compile(pattern)?
+    return Ok(re.find_all(text))
+
+pub fn replace(pattern: String, text: String, replacement: String) -> Result[String, String]:
+    let re = compile(pattern)?
+    return Ok(re.replace(text, replacement))
+
+pub fn split(pattern: String, text: String) -> Result[Vec[String], String]:
+    let re = compile(pattern)?
+    return Ok(re.split(text))

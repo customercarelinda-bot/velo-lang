@@ -1,0 +1,363 @@
+{
+  "name": "velo-language",
+  "displayName": "Velo",
+  "description": "Velo 5.0 LTS tools for .vl and .vlh files. Includes VeloPlay snippets and highlighting, F5 debugging, profiling, API docs and WebAssembly export.",
+  "version": "5.0.0",
+  "publisher": "velo-lang",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/customercarelinda-bot/velo-lang.git",
+    "directory": "editors/vscode"
+  },
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Debuggers",
+    "Formatters",
+    "Snippets",
+    "Themes"
+  ],
+  "keywords": [
+    "velo",
+    "vl",
+    "lsp",
+    "veloplay"
+  ],
+  "icon": "icons/velo-logo-master.png",
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:velo",
+    "onDebugResolve:velo"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax, snippets and icons work without trust. Running programs and starting the language server require workspace trust.",
+      "restrictedConfigurations": [
+        "velo.cliPath",
+        "velo.debugAdapterPath",
+        "velo.serverPath",
+        "velo.formatterPath",
+        "velo.benchmarkRoot"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "breakpoints": [{ "language": "velo" }],
+    "debuggers": [{
+      "type": "velo",
+      "label": "Velo",
+      "languages": ["velo"],
+      "configurationAttributes": {
+        "launch": {
+          "required": ["program"],
+          "properties": {
+            "program": { "type": "string", "description": "Source file, project or native executable built with -g." },
+            "cwd": { "type": "string" },
+            "stopOnEntry": { "type": "boolean", "default": false },
+            "args": { "type": "array", "items": { "type": "string" } },
+            "env": { "type": "object", "additionalProperties": { "type": "string" } },
+            "stdinFile": { "type": "string", "description": "Redirect program input from a file." },
+            "veloPath": { "type": "string", "description": "Path to the compiler for this launch." }
+          }
+        }
+      },
+      "initialConfigurations": [
+        { "type": "velo", "name": "Velo: 调试当前文件", "request": "launch", "program": "${file}", "cwd": "${fileDirname}", "stopOnEntry": false }
+      ],
+      "configurationSnippets": [
+        {
+          "label": "Velo: 调试当前文件",
+          "description": "使用 velo-dap 编译并调试当前 .vl 文件",
+          "body": {
+            "type": "velo", "name": "Velo: 调试当前文件", "request": "launch",
+            "program": "\\${file}", "cwd": "\\${fileDirname}", "stopOnEntry": false
+          }
+        }
+      ]
+    }],
+    "languages": [
+      {
+        "id": "velo",
+        "aliases": [
+          "Velo",
+          "velo"
+        ],
+        "extensions": [
+          ".vl",
+          ".vlh"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/velo-icon.svg",
+          "dark": "./icons/velo-icon.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "velo",
+        "scopeName": "source.velo",
+        "path": "./syntaxes/velo.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.expression.velo": "velo"
+        },
+        "tokenTypes": {
+          "meta.embedded.expression.velo": "other"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "velo",
+        "path": "./snippets/velo.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "velo-icons",
+        "label": "Velo File Icons",
+        "path": "./themes/velo-icon-theme.json"
+      }
+    ],
+    "configuration": {
+      "title": "Velo",
+      "properties": {
+        "velo.debugAdapterPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Absolute path to velo-dap. Defaults to the executable beside velo."
+        },
+        "velo.cliPath": {
+          "type": "string",
+          "default": "velo",
+          "scope": "machine-overridable",
+          "description": "Velo compiler path or executable name. An absolute path also locates velo-lsp and velo-dap beside the compiler by default."
+        },
+        "velo.benchmarkRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the benchmarks directory containing suite/. Leave blank to detect it from the current project."
+        },
+        "velo.benchmarkQuick": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "Use reduced data sizes and fewer samples for a quick benchmark comparison."
+        },
+        "velo.serverPath": {
+          "type": "string",
+          "default": "velo-lsp",
+          "scope": "machine-overridable",
+          "description": "Path to the velo-lsp executable or its name on PATH. The language server restarts when changed."
+        },
+        "velo.debounceMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000,
+          "default": 150,
+          "description": "Delay in milliseconds before checking a changed document."
+        },
+        "velo.formatterPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the velo CLI used for formatting. Leave empty to search beside velo-lsp and on PATH."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[velo]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false,
+        "editor.autoIndent": "full",
+        "editor.inlayHints.enabled": "on"
+      }
+    },
+    "taskDefinitions": [
+      {
+        "type": "velo",
+        "required": ["file"],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Velo source file or benchmark directory."
+          },
+          "operation": {
+            "type": "string",
+            "enum": ["run", "bench"]
+          }
+        }
+      }
+    ],
+    "keybindings": [
+      {
+        "key": "f5",
+        "command": "velo.debugFile",
+        "when": "editorTextFocus && editorLangId == velo && resourceScheme == file && resourceExtname == .vl && isWorkspaceTrusted && !inDebugMode",
+        "args": { "useLaunchConfig": true }
+      }
+    ],
+    "commands": [
+      {
+        "command": "velo.debugFile",
+        "title": "调试当前文件",
+        "category": "Velo",
+        "icon": "$(debug-alt)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.profile",
+        "title": "剖析性能并打开火焰图",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.doc",
+        "title": "生成并预览 API 文档",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.buildWasm",
+        "title": "编译为 WebAssembly",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.runFile",
+        "title": "Run Velo File",
+        "category": "Velo",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.newFile",
+        "title": "New Velo File (.vl)",
+        "category": "Velo"
+      },
+      {
+        "command": "velo.previewAssembly",
+        "title": "预览当前函数原生汇编（--emit-asm）",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.compareBenchmarks",
+        "title": "运行性能基准对比",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "velo.restartServer",
+        "title": "Restart Language Server",
+        "category": "Velo",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "velo.runFile",
+          "when": "(resourceScheme == file && resourceExtname == .vl) || (resourceScheme == untitled && resourceLangId == velo && resourceExtname != .vlh)",
+          "group": "navigation@1"
+        },
+        {
+          "command": "velo.debugFile",
+          "when": "resourceScheme == file && resourceExtname == .vl && resourceLangId == velo && !inDebugMode",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "velo.profile",
+          "when": "resourceScheme == file && resourceExtname == .vl && editorLangId == velo",
+          "group": "velo@3"
+        },
+        {
+          "command": "velo.doc",
+          "when": "resourceScheme == file && editorLangId == velo",
+          "group": "velo@4"
+        },
+        {
+          "command": "velo.buildWasm",
+          "when": "resourceScheme == file && resourceExtname == .vl && editorLangId == velo",
+          "group": "velo@5"
+        },
+        {
+          "command": "velo.previewAssembly",
+          "when": "resourceScheme == file && resourceExtname == .vl && editorLangId == velo",
+          "group": "velo@1"
+        },
+        {
+          "command": "velo.compareBenchmarks",
+          "when": "resourceScheme == file && editorLangId == velo",
+          "group": "velo@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "velo.debugFile",
+          "when": "editorLangId == velo && resourceExtname != .vlh && !inDebugMode"
+        },
+        {
+          "command": "velo.profile",
+          "when": "editorLangId == velo && resourceExtname != .vlh"
+        },
+        {
+          "command": "velo.doc",
+          "when": "editorLangId == velo"
+        },
+        {
+          "command": "velo.buildWasm",
+          "when": "editorLangId == velo && resourceExtname != .vlh"
+        },
+        {
+          "command": "velo.previewAssembly",
+          "when": "resourceScheme == file && resourceExtname == .vl && editorLangId == velo"
+        },
+        {
+          "command": "velo.runFile",
+          "when": "(resourceScheme == file && resourceExtname == .vl) || (resourceScheme == untitled && editorLangId == velo && resourceExtname != .vlh)"
+        }
+      ],
+      "newFile": [
+        {
+          "command": "velo.newFile",
+          "group": "file"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -p . --watch",
+    "test": "npm run compile && node --test test/*.test.cjs",
+    "vscode:prepublish": "npm run compile",
+    "package": "npm run package:v5",
+    "package:v5": "node scripts/package-v5.cjs",
+    "package:v4": "vsce package 4.0.0 --no-update-package-json --no-git-tag-version --allow-missing-repository --skip-license --out velo-lang-v4.vsix",
+    "package:v3": "vsce package 3.0.0 --no-update-package-json --no-git-tag-version --allow-missing-repository --skip-license --out velo-lang-v3.vsix && node -e \"require('node:fs').copyFileSync('velo-lang-v3.vsix', 'velo-language.vsix')\""
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "1.85.0",
+    "@vscode/vsce": "^3.6.2",
+    "typescript": "~5.9.3",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  }
+}

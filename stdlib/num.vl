@@ -1,0 +1,249 @@
+### Contiguous row-major numeric arrays. Float uses the f64 ABI in Velo.
+### Constructors ending in 32 select packed f32 storage and arithmetic.
+from std.simd import f64x4, f32x8
+
+pub struct NDArray[T]:
+    buffer: NumBuffer
+
+@extern("velo_std_num_float")
+fn as_float(value: Int) -> Float
+
+@extern("velo_std_num_fill")
+fn fill(shape: Vec[Int], value: Float, single: Bool) -> NumBuffer
+
+@extern("velo_std_num_scalar")
+fn scalar_buffer(value: Float, single: Bool) -> NumBuffer
+
+@extern("velo_std_num_array")
+fn from_values[T](values: Vec[T], single: Bool) -> NumBuffer
+
+@extern("velo_std_num_arange")
+fn range_buffer(start: Float, stop: Float, step: Float, single: Bool) -> NumBuffer
+
+@extern("velo_std_num_linspace")
+fn spaced(start: Float, stop: Float, count: Int, single: Bool) -> NumBuffer
+
+@extern("velo_std_num_reshape")
+fn change_shape(data: NumBuffer, shape: Vec[Int]) -> NumBuffer
+
+@extern("velo_std_num_cast")
+fn cast_buffer(data: NumBuffer, single: Bool) -> NumBuffer
+
+@extern("velo_std_num_single")
+fn is_single(data: NumBuffer) -> Bool
+
+@extern("velo_std_num_shape")
+fn dimensions(data: NumBuffer) -> Vec[Int]
+
+@extern("velo_std_num_len")
+fn count_elements(data: NumBuffer) -> Int
+
+@extern("velo_std_num_at")
+fn item_at(data: NumBuffer, indices: Vec[Int]) -> Float
+
+@extern("velo_std_num_get")
+fn flat_item(data: NumBuffer, index: Int) -> Float
+
+@extern("velo_std_num_vec")
+fn values(data: NumBuffer) -> Vec[Float]
+
+@extern("velo_std_num_add")
+fn add_buffers(a: NumBuffer, b: NumBuffer) -> NumBuffer
+
+@extern("velo_std_num_sub")
+fn sub_buffers(a: NumBuffer, b: NumBuffer) -> NumBuffer
+
+@extern("velo_std_num_mul")
+fn mul_buffers(a: NumBuffer, b: NumBuffer) -> NumBuffer
+
+@extern("velo_std_num_div")
+fn div_buffers(a: NumBuffer, b: NumBuffer) -> NumBuffer
+
+@extern("velo_std_num_matmul")
+fn matrix_product(a: NumBuffer, b: NumBuffer) -> NumBuffer
+
+@extern("velo_std_num_partials")
+fn partial_sums(data: NumBuffer) -> Vec[Float]
+
+@extern("velo_std_num_extreme")
+fn extreme(data: NumBuffer, maximum: Bool) -> Float
+
+@extern("velo_std_num_argmax")
+fn maximum_index(data: NumBuffer) -> Int
+
+### Shapes can be a vector of axis lengths or a single length.
+pub trait Shape:
+    fn num_shape(ref self) -> Vec[Int]
+
+impl Shape for Int:
+    fn num_shape(ref self) -> Vec[Int]:
+        return [self]
+
+impl Shape for Vec[Int]:
+    fn num_shape(ref self) -> Vec[Int]:
+        return self
+
+### Scalars on the right adopt the precision of the left operand.
+pub trait Operand:
+    fn num_operand(ref self, single: Bool) -> NumBuffer
+
+impl Operand for Float:
+    fn num_operand(ref self, single: Bool) -> NumBuffer:
+        return scalar_buffer(self, single)
+
+impl Operand for Int:
+    fn num_operand(ref self, single: Bool) -> NumBuffer:
+        return scalar_buffer(as_float(self), single)
+
+impl[T] Operand for NDArray[T]:
+    fn num_operand(ref self, single: Bool) -> NumBuffer:
+        return self.buffer
+
+### Copy a flat Vec of Int, UInt or Float.
+pub fn array[T](data: Vec[T]) -> NDArray[f64]:
+    return NDArray[f64](from_values(data, false))
+
+pub fn array32[T](data: Vec[T]) -> NDArray[f32]:
+    return NDArray[f32](from_values(data, true))
+
+pub fn zeros[S](shape: S) -> NDArray[f64] where S: Shape:
+    return NDArray[f64](fill(shape.num_shape(), 0.0, false))
+
+pub fn zeros32[S](shape: S) -> NDArray[f32] where S: Shape:
+    return NDArray[f32](fill(shape.num_shape(), 0.0, true))
+
+pub fn ones[S](shape: S) -> NDArray[f64] where S: Shape:
+    return NDArray[f64](fill(shape.num_shape(), 1.0, false))
+
+pub fn ones32[S](shape: S) -> NDArray[f32] where S: Shape:
+    return NDArray[f32](fill(shape.num_shape(), 1.0, true))
+
+fn integer_range(start: Int, stop: Int, step: Int, single: Bool) -> NumBuffer:
+    if stop == 9223372036854775807:
+        return range_buffer(0.0, as_float(start), as_float(step), single)
+    return range_buffer(as_float(start), as_float(stop), as_float(step), single)
+
+### Half-open integer sequence. A single argument is the exclusive stop.
+### ```velo @test
+### from std.num import arange
+### from std.test import assert_eq, assert_near
+### let even = arange(2, 10, 2)
+### assert_eq(even.len(), 4)
+### assert_near(even.sum(), 20.0, 0.0001)
+### ```
+pub fn arange(start: Int, stop: Int = 9223372036854775807, step: Int = 1) -> NDArray[f64]:
+    return NDArray[f64](integer_range(start, stop, step, false))
+
+pub fn arange32(start: Int, stop: Int = 9223372036854775807, step: Int = 1) -> NDArray[f32]:
+    return NDArray[f32](integer_range(start, stop, step, true))
+
+### Half-open range with a fractional step.
+pub fn arangef(start: Float, stop: Float, step: Float = 1.0) -> NDArray[f64]:
+    return NDArray[f64](range_buffer(start, stop, step, false))
+
+### Include both endpoints for count >= 2. A single sample is start.
+pub fn linspace(start: Float, stop: Float, count: Int = 50) -> NDArray[f64]:
+    return NDArray[f64](spaced(start, stop, count, false))
+
+pub fn linspace32(start: Float, stop: Float, count: Int = 50) -> NDArray[f32]:
+    return NDArray[f32](spaced(start, stop, count, true))
+
+### The native pass accumulates two independent packed sums. Combining
+### and reducing these registers requires no heap or ARC operations.
+@noarc
+fn reduce64(a: f64x4, b: f64x4) -> Float:
+    return (a + b).reduce_sum()
+
+@noarc
+fn reduce32(a: f32x8, b: f32x8) -> Float:
+    return (a + b).reduce_sum()
+
+impl[T] NDArray[T]:
+    pub fn shape(ref self) -> Vec[Int]:
+        return dimensions(self.buffer)
+
+    pub fn len(ref self) -> Int:
+        return count_elements(self.buffer)
+
+    pub fn dtype(ref self) -> String:
+        if is_single(self.buffer):
+            return "f32"
+        return "f64"
+
+    pub fn astype32(ref self) -> NDArray[f32]:
+        return NDArray[f32](cast_buffer(self.buffer, true))
+
+    pub fn astype64(ref self) -> NDArray[f64]:
+        return NDArray[f64](cast_buffer(self.buffer, false))
+
+    ### Share storage with the original. One axis may be -1 for inference.
+    pub fn reshape[S](ref self, shape: S) -> Self where S: Shape:
+        return NDArray[T](change_shape(self.buffer, shape.num_shape()))
+
+    pub fn to_vec(ref self) -> Vec[Float]:
+        return values(self.buffer)
+
+    ### Supply one coordinate per axis. Negative indices count from the end.
+    pub fn at(ref self, indices: Vec[Int]) -> Float:
+        return item_at(self.buffer, indices)
+
+    ### Flat row-major indexing.
+    pub fn __index__(ref self, index: Int) -> Float:
+        return flat_item(self.buffer, index)
+
+    pub fn __add__[R](ref self, rhs: R) -> Self where R: Operand:
+        return NDArray[T](add_buffers(self.buffer, rhs.num_operand(is_single(self.buffer))))
+
+    pub fn __sub__[R](ref self, rhs: R) -> Self where R: Operand:
+        return NDArray[T](sub_buffers(self.buffer, rhs.num_operand(is_single(self.buffer))))
+
+    pub fn __mul__[R](ref self, rhs: R) -> Self where R: Operand:
+        return NDArray[T](mul_buffers(self.buffer, rhs.num_operand(is_single(self.buffer))))
+
+    pub fn __div__[R](ref self, rhs: R) -> Self where R: Operand:
+        return NDArray[T](div_buffers(self.buffer, rhs.num_operand(is_single(self.buffer))))
+
+    pub fn matmul(ref self, rhs: Self) -> Self:
+        return NDArray[T](matrix_product(self.buffer, rhs.buffer))
+
+    pub fn __matmul__(ref self, rhs: Self) -> Self:
+        return self.matmul(rhs)
+
+    pub fn sum(ref self) -> Float:
+        let lanes = partial_sums(self.buffer)
+        if is_single(self.buffer):
+            return reduce32(f32x8.load(lanes), f32x8.load(lanes, 8))
+        return reduce64(f64x4.load(lanes), f64x4.load(lanes, 4))
+
+    pub fn mean(ref self) -> Float:
+        return self.sum() / as_float(self.len())
+
+    pub fn min(ref self) -> Float:
+        return extreme(self.buffer, false)
+
+    pub fn max(ref self) -> Float:
+        return extreme(self.buffer, true)
+
+    pub fn argmax(ref self) -> Int:
+        return maximum_index(self.buffer)
+
+pub fn reshape[T, S](a: NDArray[T], shape: S) -> NDArray[T] where S: Shape:
+    return a.reshape(shape)
+
+pub fn matmul[T](a: NDArray[T], b: NDArray[T]) -> NDArray[T]:
+    return a.matmul(b)
+
+pub fn sum[T](a: NDArray[T]) -> Float:
+    return a.sum()
+
+pub fn mean[T](a: NDArray[T]) -> Float:
+    return a.mean()
+
+pub fn min[T](a: NDArray[T]) -> Float:
+    return a.min()
+
+pub fn max[T](a: NDArray[T]) -> Float:
+    return a.max()
+
+pub fn argmax[T](a: NDArray[T]) -> Int:
+    return a.argmax()

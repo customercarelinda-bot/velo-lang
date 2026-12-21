@@ -1,0 +1,21 @@
+[package]
+name = "velo-fuzz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+velo-lexer.workspace = true
+velo-parser.workspace = true
+velo-sema.workspace = true
+velo-ir.workspace = true
+velo-opt.workspace = true
+velo-gpu.workspace = true
+velo-wasm.workspace = true
+velo-ext.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+fastrand.workspace = true
+wasmi.workspace = true

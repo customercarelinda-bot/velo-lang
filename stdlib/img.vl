@@ -1,0 +1,244 @@
+### Convert #RGB, #RGBA, #RRGGBB or #RRGGBBAA to a packed VeloPlay color.
+@extern("velo_std_img_hex")
+pub fn hex(value: String) -> Int
+
+@extern("velo_std_img_new")
+fn image_new(w: Int, h: Int, color: Int) -> Image
+
+@extern("velo_std_img_open")
+fn image_open(path: String) -> Image
+
+@extern("velo_std_img_try_open")
+fn image_try_open(path: String) -> Result[Image, String]
+
+@extern("velo_std_img_svg")
+fn image_svg(path: String, w: Int, h: Int) -> Image
+
+@extern("velo_std_img_try_svg")
+fn image_try_svg(path: String, w: Int, h: Int) -> Result[Image, String]
+
+@extern("velo_std_img_pack")
+fn image_pack(images: Vec[Image], padding: Int) -> Image
+
+@extern("velo_std_img_copy")
+fn image_copy(image: Image) -> Image
+
+@extern("velo_std_img_width")
+fn image_width(image: Image) -> Int
+
+@extern("velo_std_img_height")
+fn image_height(image: Image) -> Int
+
+@extern("velo_std_img_save")
+fn image_save(image: Image, path: String) -> Image
+
+@extern("velo_std_img_try_save")
+fn image_try_save(image: Image, path: String) -> Result[Unit, String]
+
+@extern("velo_std_img_save_ico")
+fn image_save_ico(image: Image, path: String, sizes: Vec[Int]) -> Image
+
+@extern("velo_std_img_try_save_ico")
+fn image_try_save_ico(image: Image, path: String, sizes: Vec[Int]) -> Result[Unit, String]
+
+@extern("velo_std_img_resize")
+fn image_resize(image: Image, w: Int, h: Int, filter: String) -> Image
+
+@extern("velo_std_img_thumbnail")
+fn image_thumbnail(image: Image, w: Int, h: Int) -> Image
+
+@extern("velo_std_img_crop")
+fn image_crop(image: Image, x: Int, y: Int, w: Int, h: Int) -> Image
+
+@extern("velo_std_img_rotate")
+fn image_rotate(image: Image, deg: Float) -> Image
+
+@extern("velo_std_img_flip_h")
+fn image_flip_h(image: Image) -> Image
+
+@extern("velo_std_img_flip_v")
+fn image_flip_v(image: Image) -> Image
+
+@extern("velo_std_img_paste")
+fn image_paste(image: Image, overlay: Image, x: Int, y: Int) -> Image
+
+@extern("velo_std_img_grayscale")
+fn image_grayscale(image: Image) -> Image
+
+@extern("velo_std_img_blur")
+fn image_blur(image: Image, sigma: Float) -> Image
+
+@extern("velo_std_img_sharpen")
+fn image_sharpen(image: Image) -> Image
+
+@extern("velo_std_img_brightness")
+fn image_brightness(image: Image, delta: Int) -> Image
+
+@extern("velo_std_img_contrast")
+fn image_contrast(image: Image, percent: Float) -> Image
+
+@extern("velo_std_img_invert")
+fn image_invert(image: Image) -> Image
+
+@extern("velo_std_img_pixelate")
+fn image_pixelate(image: Image, block: Int) -> Image
+
+@extern("velo_std_img_draw_rect")
+fn image_draw_rect(image: Image, x: Int, y: Int, w: Int, h: Int, color: Int) -> Image
+
+@extern("velo_std_img_draw_circle")
+fn image_draw_circle(image: Image, x: Int, y: Int, radius: Int, color: Int) -> Image
+
+@extern("velo_std_img_draw_text")
+fn image_draw_text(image: Image, text: String, x: Int, y: Int, size: Int, color: Int, font: String) -> Image
+
+@extern("velo_std_img_get_pixel")
+fn image_get_pixel(image: Image, x: Int, y: Int) -> Int
+
+@extern("velo_std_img_set_pixel")
+fn image_set_pixel(image: Image, x: Int, y: Int, rgba: Int) -> Image
+
+@extern("velo_std_img_remove_color")
+fn image_remove_color(image: Image, hex: String, tolerance: Int) -> Image
+
+@extern("velo_std_img_split_grid")
+fn image_split_grid(image: Image, cols: Int, rows: Int) -> Vec[Image]
+
+@extern("velo_std_img_frames_json")
+fn image_frames_json(image: Image) -> String
+
+### Edits update this image in place and return the same handle for chaining.
+### Call copy() before transforming when the original must be preserved.
+### Prefer the try_* methods when accepting paths from untrusted input.
+impl Image:
+    ### Packed 0xRRGGBBAA, compatible with VeloPlay. The default is transparent.
+    ### ```velo @test
+    ### from std.img import Image, hex
+    ### from std.test import assert_eq
+    ### let sheet = Image.new(64, 32, hex("#2e647b"))
+    ### let frames = sheet.split_grid(2, 1)
+    ### assert_eq(frames.len(), 2)
+    ### assert_eq(frames[0].width(), 32)
+    ### assert_eq(frames[1].height(), 32)
+    ### ```
+    pub fn new(w: Int, h: Int, color: Int = 0) -> Self:
+        return image_new(w, h, color)
+
+    ### Open one frame from a PNG, JPEG, WebP, GIF, BMP or ICO.
+    pub fn open(path: String) -> Self:
+        return image_open(path)
+
+    ### Recoverable variant for missing or corrupt files.
+    pub fn try_open(path: String) -> Result[Image, String]:
+        return image_try_open(path)
+
+    ### Rasterize self-contained SVG into an exact pixel size. External paths are disabled.
+    pub fn from_svg(path: String, w: Int, h: Int) -> Self:
+        return image_svg(path, w, h)
+
+    pub fn try_from_svg(path: String, w: Int, h: Int) -> Result[Image, String]:
+        return image_try_svg(path, w, h)
+
+    ### Pack sorted shelves, preserving input order in the JSON frame index.
+    pub fn pack_spritesheet(images: Vec[Image], padding: Int = 1) -> Self:
+        return image_pack(images, padding)
+
+    ### Independent copy with copy-on-write pixel storage.
+    pub fn copy(ref self) -> Self:
+        return image_copy(self)
+
+    pub fn width(ref self) -> Int:
+        return image_width(self)
+
+    pub fn height(ref self) -> Int:
+        return image_height(self)
+
+    ### Encode by file extension. Saving an atlas also writes a sibling .json.
+    pub fn save(ref self, path: String) -> Self:
+        return image_save(self, path)
+
+    pub fn try_save(ref self, path: String) -> Result[Unit, String]:
+        return image_try_save(self, path)
+
+    ### One PNG-compressed Windows icon frame per requested size (1..256).
+    pub fn save_ico(ref self, path: String, sizes: Vec[Int]) -> Self:
+        return image_save_ico(self, path, sizes)
+
+    pub fn try_save_ico(ref self, path: String, sizes: Vec[Int]) -> Result[Unit, String]:
+        return image_try_save_ico(self, path, sizes)
+
+    ### Filters include nearest, bilinear, bicubic, gaussian and lanczos.
+    pub fn resize(ref self, w: Int, h: Int, filter: String = "lanczos") -> Self:
+        return image_resize(self, w, h, filter)
+
+    ### Fit inside a bounding box without enlarging or distorting the image.
+    pub fn thumbnail(ref self, w: Int, h: Int) -> Self:
+        return image_thumbnail(self, w, h)
+
+    pub fn crop(ref self, x: Int, y: Int, w: Int, h: Int) -> Self:
+        return image_crop(self, x, y, w, h)
+
+    ### Clockwise degrees. Quarter turns swap dimensions. Other angles clip to the canvas.
+    pub fn rotate(ref self, deg: Float) -> Self:
+        return image_rotate(self, deg)
+
+    pub fn flip_h(ref self) -> Self:
+        return image_flip_h(self)
+
+    pub fn flip_v(ref self) -> Self:
+        return image_flip_v(self)
+
+    ### Source-over alpha compositing. Negative offsets clip at the edges.
+    pub fn paste(ref self, overlay: Image, x: Int, y: Int) -> Self:
+        return image_paste(self, overlay, x, y)
+
+    pub fn grayscale(ref self) -> Self:
+        return image_grayscale(self)
+
+    pub fn blur(ref self, sigma: Float = 1.0) -> Self:
+        return image_blur(self, sigma)
+
+    pub fn sharpen(ref self) -> Self:
+        return image_sharpen(self)
+
+    ### Add a signed amount to RGB, clamped to 0..255.
+    pub fn brightness(ref self, delta: Int) -> Self:
+        return image_brightness(self, delta)
+
+    ### Signed change in percent, with 0 neutral and -100 flat gray.
+    pub fn contrast(ref self, percent: Float) -> Self:
+        return image_contrast(self, percent)
+
+    pub fn invert(ref self) -> Self:
+        return image_invert(self)
+
+    pub fn pixelate(ref self, block: Int) -> Self:
+        return image_pixelate(self, block)
+
+    pub fn draw_rect(ref self, x: Int, y: Int, w: Int, h: Int, color: Int) -> Self:
+        return image_draw_rect(self, x, y, w, h, color)
+
+    pub fn draw_circle(ref self, x: Int, y: Int, radius: Int, color: Int) -> Self:
+        return image_draw_circle(self, x, y, radius, color)
+
+    ### Text starts at the upper left. Use the bundled Smiley Sans or a local font path.
+    pub fn draw_text(ref self, text: String, x: Int, y: Int, size: Int = 16, color: Int = 4294967295, font: String = "") -> Self:
+        return image_draw_text(self, text, x, y, size, color, font)
+
+    pub fn get_pixel(ref self, x: Int, y: Int) -> Int:
+        return image_get_pixel(self, x, y)
+
+    pub fn set_pixel(ref self, x: Int, y: Int, rgba: Int) -> Self:
+        return image_set_pixel(self, x, y, rgba)
+
+    ### Key out a color whose RGB components differ by at most tolerance each.
+    pub fn remove_color(ref self, hex: String, tolerance: Int = 0) -> Self:
+        return image_remove_color(self, hex, tolerance)
+
+    ### Return exact, equal-sized frames in row-major order.
+    pub fn split_grid(ref self, cols: Int, rows: Int) -> Vec[Image]:
+        return image_split_grid(self, cols, rows)
+
+    ### Atlas frames contain index, x, y, w and h. Geometry edits discard stale coordinates.
+    pub fn frames_json(ref self) -> String:
+        return image_frames_json(self)

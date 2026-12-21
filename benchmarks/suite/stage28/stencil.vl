@@ -1,0 +1,10 @@
+@inline(never)
+fn neighbors(xs: Vec[Int]) -> Int:
+    var s = 0
+    for i in 1..(xs.len() - 1):
+        s = s + xs[i - 1] + xs[i] + xs[i + 1]
+    return s
+
+n = input_int()
+xs = [input_int()] * n
+println(neighbors(xs))

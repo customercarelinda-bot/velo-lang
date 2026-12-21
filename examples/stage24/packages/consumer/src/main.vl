@@ -1,0 +1,4 @@
+from plus_one import plus
+
+fn main():
+    print(plus(41))

@@ -1,0 +1,8 @@
+### 同一段输出分别通过 CLI、JIT 和 AOT 静态链接验证。
+const BANNER: String = "Velo" + " runtime"
+const SIZE: Int = 2 * 1024
+
+fn main():
+    print(BANNER)
+    print(SIZE)
+    print("你好，Velo")

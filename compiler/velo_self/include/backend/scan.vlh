@@ -1,0 +1,30 @@
+include <parser.vlh>
+@cfg(not(feature = "freestanding"))
+include <backend/platform.vlh>
+
+const N_MAIN: Int = 60
+const N_PRINT: Int = 61
+const N_NEW: Int = 62
+const N_PUSH: Int = 63
+const N_LEN: Int = 64
+const N_ALLOC: Int = 65
+const N_NT_BYTES: Int = 66
+const N_NT_READ: Int = 67
+const N_NT_WRITE: Int = 68
+const N_NT_DIR: Int = 69
+const N_NT_ARGS: Int = 70
+const N_NT_SAY: Int = 71
+const N_NT_EXIT: Int = 72
+const N_NEXT_I64: Int = 73
+const N_SCANNER: Int = 74
+const N_PRINTLN: Int = 75
+const N_STRING: Int = 76
+const N_BOOL: Int = 77
+const N_NEXT_INT: Int = 78
+fn n_path_key(path: Vec[Int]) -> Vec[Int]
+class NSource
+fn n_source() -> NSource
+fn n_load(mut u: NSource, path: Vec[Int], mut dirs: Vec[Vec[Int]])
+fn n_fail(u: NSource, at: Int, message: String)
+fn n_eq(x: Vec[Int], y: Vec[Int]) -> Bool
+fn n_vec() -> Vec[Int]

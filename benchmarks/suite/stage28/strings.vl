@@ -1,0 +1,6 @@
+n = scan.i64()
+var count = 0
+for i in 0..n:
+    word = scan.str()
+    count = count + len(word)
+println(count)

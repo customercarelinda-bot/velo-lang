@@ -1,0 +1,66 @@
+### UTF-8 filesystem operations return recoverable errors on invalid text or I/O failure.
+@extern("velo_std_fs_join")
+pub fn join(base: String, child: String) -> String
+
+@extern("velo_std_fs_parent")
+pub fn parent(path: String) -> String
+
+@extern("velo_std_fs_filename")
+pub fn filename(path: String) -> String
+
+@extern("velo_std_fs_extension")
+pub fn extension(path: String) -> String
+
+@extern("velo_std_fs_exists")
+pub fn exists(path: String) -> Bool
+
+@extern("velo_std_fs_is_file")
+pub fn is_file(path: String) -> Bool
+
+@extern("velo_std_fs_is_dir")
+pub fn is_dir(path: String) -> Bool
+
+@extern("velo_std_fs_read_text")
+pub fn read_text(path: String) -> Result[String, String]
+
+### Each Int represents one byte from 0 through 255.
+@extern("velo_std_fs_read_bytes")
+pub fn read_bytes(path: String) -> Result[Vec[Int], String]
+
+@extern("velo_std_fs_write_bytes")
+pub fn write_bytes(path: String, data: Vec[Int]) -> Result[Unit, String]
+
+@extern("velo_std_fs_write_text")
+pub fn write_text(path: String, content: String) -> Result[Unit, String]
+
+@extern("velo_std_fs_append_text")
+pub fn append_text(path: String, content: String) -> Result[Unit, String]
+
+@extern("velo_std_fs_read_lines")
+pub fn read_lines(path: String) -> Result[Vec[String], String]
+
+@extern("velo_std_fs_write_lines")
+pub fn write_lines(path: String, lines: Vec[String]) -> Result[Unit, String]
+
+@extern("velo_std_fs_directory")
+fn directory(path: String, recursive: Bool) -> Result[Vec[String], String]
+
+### Paths include their base. Traversal is sorted and never follows nested symlinks.
+pub fn list_dir(path: String) -> Result[Vec[String], String]:
+    return directory(path, false)
+
+pub fn walk(path: String) -> Result[Vec[String], String]:
+    return directory(path, true)
+
+@extern("velo_std_fs_create_dir_all")
+pub fn create_dir_all(path: String) -> Result[Unit, String]
+
+@extern("velo_std_fs_make_temp_dir")
+pub fn make_temp_dir() -> Result[String, String]
+
+@extern("velo_std_fs_remove_file")
+pub fn remove_file(path: String) -> Result[Unit, String]
+
+### Only removes empty directories.
+@extern("velo_std_fs_remove_dir")
+pub fn remove_dir(path: String) -> Result[Unit, String]

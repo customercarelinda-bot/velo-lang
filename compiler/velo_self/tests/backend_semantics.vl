@@ -1,0 +1,93 @@
+# Run unchanged through the host, Stage 1, Stage 2 and Stage 3.
+# The Rust harness checks every line so ignored return values cannot hide bugs.
+
+struct Ticket:
+    tag: Int
+
+impl Ticket:
+    fn __drop__(mut self):
+        print(self.tag)
+
+@soa
+struct Actor:
+    speed: Int
+    health: Int
+
+@export("add")
+fn combine(left: Int, right: Int) -> Int:
+    return left + right
+
+fn summarize(seed: Int):
+    var baseline = seed
+    let add = lambda (amount: Int) => combine(baseline, amount)
+    let twice = lambda (delta: Int) => add(delta) * 2
+    let negative = lambda (v: Int) => v < 0
+    baseline = 90
+    print(twice(5))
+    print(negative(-1))
+
+    fn step(count: Int, rate: Int) -> Int:
+        if rate < 0:
+            return baseline
+        baseline = baseline + count * rate
+        return baseline
+
+    fn pair(inc: Int) -> Int:
+        return step(inc, 2) + step(inc, 3)
+
+    print(pair(2))
+    print(step(5, -1))
+
+fn six():
+    let total = lambda (a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) => a + b + c + d + e + f
+    print(total(1, 2, 3, 4, 5, 6))
+    print(total(2, 3, 4, 5, 6, 7))
+
+fn serve(code: Int) -> Int:
+    let outer = Ticket(code)
+    try:
+        let first = Ticket(code * 10)
+        let last = Ticket(code * 100)
+        if code == 3:
+            return code * 1000
+        raise "stop"
+    catch problem:
+        print(problem)
+        let recovery = Ticket(code + 1)
+        return code + 2
+
+fn transfer(take: Bool):
+    let ticket = Ticket(9)
+    let other = Ticket(11)
+    if take:
+        let moved = move ticket
+        print(moved.tag + 10)
+
+fn ranges():
+    let values = [10, 20, 30, 40]
+    let head = values[:2]
+    let middle = values[1:3]
+    let tail = values[3:]
+    let empty = values[2:2]
+    print(head[1] + middle[1] + tail[0] + empty.len())
+    print(values[:].len())
+    print(values[4:4].len())
+
+fn roster():
+    var heroes = [Actor(6, 30), Actor(3, 75)]
+    heroes.push(Actor(15, 40))
+    print(heroes[2].speed + heroes[1].health)
+    heroes.pop()
+    heroes.pop()
+    heroes.push(Actor(9, 25))
+    print(heroes[1].health + heroes.len())
+
+fn main():
+    summarize(9)
+    six()
+    print(serve(3))
+    print(serve(4))
+    transfer(true)
+    transfer(false)
+    ranges()
+    roster()

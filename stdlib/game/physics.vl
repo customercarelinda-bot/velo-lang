@@ -1,0 +1,242 @@
+from std.game import Vec2, Canvas
+
+@extern("velo_game_shape_hits")
+fn shape_hits(ak: Int, ap: Vec[Float], bk: Int, bp: Vec[Float]) -> Bool
+
+@extern("velo_game_shape_overlap")
+fn shape_overlap(ak: Int, ap: Vec[Float], bk: Int, bp: Vec[Float]) -> Vec[Float]
+
+@extern("velo_game_shape_ray")
+fn shape_ray(kind: Int, data: Vec[Float], x: Float, y: Float, dx: Float, dy: Float, distance: Float) -> Bool
+
+@extern("velo_game_ray_id")
+fn ray_id() -> Int
+
+@extern("velo_game_ray_value")
+fn ray_value(index: Int) -> Float
+
+@extern("velo_game_grid_new")
+fn grid_new(size: Float) -> Int
+
+@extern("velo_game_grid_insert")
+fn grid_insert(grid: Int, id: Int, kind: Int, data: Vec[Float])
+
+@extern("velo_game_grid_remove")
+fn grid_remove(grid: Int, id: Int) -> Bool
+
+@extern("velo_game_grid_query")
+fn grid_query(grid: Int, kind: Int, data: Vec[Float]) -> Vec[Int]
+
+@extern("velo_game_grid_ray")
+fn grid_ray(grid: Int, x: Float, y: Float, dx: Float, dy: Float, distance: Float) -> Bool
+
+@extern("velo_game_physics_release")
+fn physics_release(id: Int)
+
+@extern("velo_game_physics_world")
+fn physics_world(x: Float, y: Float) -> Int
+
+@extern("velo_game_physics_step")
+fn physics_step(id: Int, dt: Float)
+
+@extern("velo_game_physics_count")
+fn physics_count(id: Int) -> Int
+
+@extern("velo_game_body_add")
+fn body_add(id: Int, kind: Int, x: Float, y: Float, circle: Bool, width: Float, height: Float, restitution: Float, friction: Float) -> Int
+
+@extern("velo_game_body_remove")
+fn body_remove(id: Int, body: Int)
+
+@extern("velo_game_body_read")
+fn body_read(id: Int, body: Int, index: Int) -> Float
+
+@extern("velo_game_body_write")
+fn body_write(id: Int, body: Int, index: Int, x: Float, y: Float)
+
+@extern("velo_game_physics_hinge")
+fn physics_hinge(id: Int, wa: Int, a: Int, wb: Int, b: Int, x: Float, y: Float) -> Int
+
+@extern("velo_game_physics_spring")
+fn physics_spring(id: Int, wa: Int, a: Int, wb: Int, b: Int, length: Float, stiffness: Float, damping: Float) -> Int
+
+@extern("velo_game_physics_remove_joint")
+fn physics_remove_joint(id: Int, joint: Int)
+
+@extern("velo_game_physics_entered")
+fn physics_entered(id: Int, wa: Int, a: Int, wb: Int, b: Int) -> Bool
+
+@extern("velo_game_physics_triggers")
+fn physics_triggers(id: Int) -> Vec[Int]
+
+@extern("velo_game_physics_debug")
+fn physics_debug(id: Int)
+
+@extern("velo_game_physics_ray")
+fn physics_ray(id: Int, x: Float, y: Float, dx: Float, dy: Float, distance: Float, sensors: Bool) -> Bool
+
+### Distance is in pixels, regardless of direction length. An inside origin hits at zero.
+pub struct RayHit:
+    pub hit: Bool
+    pub id: Int
+    pub distance: Float
+    pub point: Vec2
+    pub normal: Vec2
+
+fn read_hit(hit: Bool) -> RayHit:
+    return RayHit(hit, ray_id(), ray_value(1), Vec2(ray_value(2), ray_value(3)), Vec2(ray_value(4), ray_value(5)))
+
+### Geometry queries require no PhysicsWorld or window. Boundary contact counts as a hit.
+pub struct Shape:
+    kind: Int
+    data: Vec[Float]
+
+### Upper left, width, height.
+pub fn Rect(x: Float, y: Float, w: Float, h: Float) -> Shape:
+    return Shape(0, [x, y, w, h])
+
+### Center and radius.
+pub fn Circle(x: Float, y: Float, radius: Float) -> Shape:
+    return Shape(1, [x, y, radius])
+
+### Flat x,y pairs, in outline order. Concave simple polygons are supported.
+pub fn Polygon(points: Vec[Float]) -> Shape:
+    return Shape(2, points)
+
+impl Shape:
+    pub fn hits(ref self, other: Shape) -> Bool:
+        return shape_hits(self.kind, self.data, other.kind, other.data)
+
+    ### Move self by the result to resolve penetration. Minimal for convex pairs.
+    pub fn overlap(ref self, other: Shape) -> Vec2:
+        let delta = shape_overlap(self.kind, self.data, other.kind, other.data)
+        return Vec2(delta[0], delta[1])
+
+    pub fn raycast(ref self, origin: Vec2, direction: Vec2, max_distance: Float = 1000000.0) -> RayHit:
+        return read_hit(shape_ray(self.kind, self.data, origin.x, origin.y, direction.x, direction.y, max_distance))
+
+pub fn raycast(shape: Shape, origin: Vec2, direction: Vec2, max_distance: Float = 1000000.0) -> RayHit:
+    return shape.raycast(origin, direction, max_distance)
+
+### Insert again with the same ID to move an object. Queries return exact hits sorted by ID.
+pub struct SpatialGrid:
+    pub id: Int
+
+impl SpatialGrid:
+    pub fn new(cell_size: Float = 64.0) -> Self:
+        return SpatialGrid(grid_new(cell_size))
+
+    pub fn insert(ref self, id: Int, shape: Shape):
+        grid_insert(self.id, id, shape.kind, shape.data)
+
+    pub fn remove(ref self, id: Int) -> Bool:
+        return grid_remove(self.id, id)
+
+    pub fn query(ref self, shape: Shape) -> Vec[Int]:
+        return grid_query(self.id, shape.kind, shape.data)
+
+    pub fn raycast(ref self, origin: Vec2, direction: Vec2, max_distance: Float = 1000000.0) -> RayHit:
+        return read_hit(grid_ray(self.id, origin.x, origin.y, direction.x, direction.y, max_distance))
+
+    pub fn close(ref self):
+        physics_release(self.id)
+
+### Positions are body centers, velocities in pixels per second, angles in radians.
+pub struct Body:
+    pub world: Int
+    pub id: Int
+
+impl Body:
+    pub fn position(ref self) -> Vec2:
+        return Vec2(body_read(self.world, self.id, 0), body_read(self.world, self.id, 1))
+
+    pub fn velocity(ref self) -> Vec2:
+        return Vec2(body_read(self.world, self.id, 2), body_read(self.world, self.id, 3))
+
+    pub fn rotation(ref self) -> Float:
+        return body_read(self.world, self.id, 4)
+
+    pub fn set_position(ref self, p: Vec2):
+        body_write(self.world, self.id, 0, p.x, p.y)
+
+    pub fn set_velocity(ref self, v: Vec2):
+        body_write(self.world, self.id, 1, v.x, v.y)
+
+    pub fn set_rotation(ref self, angle: Float):
+        body_write(self.world, self.id, 2, angle, 0.0)
+
+    pub fn impulse(ref self, v: Vec2):
+        body_write(self.world, self.id, 3, v.x, v.y)
+
+    pub fn remove(ref self):
+        body_remove(self.world, self.id)
+
+### All body constructors take center coordinates, including boxes.
+pub struct PhysicsWorld:
+    pub id: Int
+
+impl PhysicsWorld:
+    pub fn new(gravity: Vec2 = Vec2(0.0, 980.0)) -> Self:
+        return PhysicsWorld(physics_world(gravity.x, gravity.y))
+
+    ### Advance by dt seconds. Large steps are subdivided internally.
+    pub fn step(ref self, dt: Float = 0.016666666666666666):
+        physics_step(self.id, dt)
+
+    pub fn count(ref self) -> Int:
+        return physics_count(self.id)
+
+    pub fn dynamic_box(ref self, x: Float, y: Float, w: Float, h: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 0, x, y, false, w, h, restitution, friction))
+
+    pub fn dynamic_circle(ref self, x: Float, y: Float, radius: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 0, x, y, true, radius, 0.0, restitution, friction))
+
+    pub fn static_box(ref self, x: Float, y: Float, w: Float, h: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 1, x, y, false, w, h, restitution, friction))
+
+    pub fn static_circle(ref self, x: Float, y: Float, radius: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 1, x, y, true, radius, 0.0, restitution, friction))
+
+    pub fn kinematic_box(ref self, x: Float, y: Float, w: Float, h: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 2, x, y, false, w, h, restitution, friction))
+
+    pub fn kinematic_circle(ref self, x: Float, y: Float, radius: Float, restitution: Float = 0.0, friction: Float = 0.5) -> Body:
+        return Body(self.id, body_add(self.id, 2, x, y, true, radius, 0.0, restitution, friction))
+
+    pub fn sensor_box(ref self, x: Float, y: Float, w: Float, h: Float) -> Body:
+        return Body(self.id, body_add(self.id, 3, x, y, false, w, h, 0.0, 0.0))
+
+    pub fn sensor_circle(ref self, x: Float, y: Float, radius: Float) -> Body:
+        return Body(self.id, body_add(self.id, 3, x, y, true, radius, 0.0, 0.0, 0.0))
+
+    ### Pivot in world coordinates. Returns a joint ID.
+    pub fn hinge(ref self, a: Body, b: Body, pivot: Vec2) -> Int:
+        return physics_hinge(self.id, a.world, a.id, b.world, b.id, pivot.x, pivot.y)
+
+    pub fn spring(ref self, a: Body, b: Body, length: Float, stiffness: Float = 80.0, damping: Float = 4.0) -> Int:
+        return physics_spring(self.id, a.world, a.id, b.world, b.id, length, stiffness, damping)
+
+    pub fn remove_joint(ref self, joint: Int):
+        physics_remove_joint(self.id, joint)
+
+    ### True only in the step when other entered the sensor.
+    pub fn on_trigger_enter(ref self, sensor: Body, other: Body) -> Bool:
+        return physics_entered(self.id, sensor.world, sensor.id, other.world, other.id)
+
+    ### Visit the latest step's (sensor ID, body ID) pairs without holding native locks.
+    pub fn dispatch_triggers(ref self, callback: fn(Int, Int) -> Unit):
+        let entries = physics_triggers(self.id)
+        var i = 0
+        while i < len(entries):
+            callback(entries[i], entries[i + 1])
+            i = i + 2
+
+    pub fn raycast(ref self, origin: Vec2, direction: Vec2, max_distance: Float = 1000000.0, include_sensors: Bool = false) -> RayHit:
+        return read_hit(physics_ray(self.id, origin.x, origin.y, direction.x, direction.y, max_distance, include_sensors))
+
+    pub fn debug_draw(ref self, g: Canvas):
+        physics_debug(self.id)
+
+    pub fn close(ref self):
+        physics_release(self.id)

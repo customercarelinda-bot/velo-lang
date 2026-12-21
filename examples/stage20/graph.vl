@@ -1,0 +1,24 @@
+@noarc module
+
+class Node:
+    id: Int
+
+class Edge:
+    source: ref[graph] Node
+    target: ref[graph] Node
+    weight: Int
+
+fn main():
+    region graph:
+        let a = graph.alloc(Node(0))
+        let b = graph.alloc(Node(1))
+        let c = graph.alloc(Node(2))
+        let edges = graph.alloc(Vec[Edge].new())
+        edges.push(graph.alloc(Edge(a, b, 17)))
+        edges.push(graph.alloc(Edge(b, c, 25)))
+        var distance = graph.alloc([0, 0, 0])
+        for i in 0..edges.len():
+            let edge = edges[i]
+            let v = edge.target.id
+            distance[v] = distance[edge.source.id] + edge.weight
+        print(distance[2])

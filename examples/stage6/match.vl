@@ -1,0 +1,22 @@
+enum Command:
+    Read(Int)
+    Write(Int)
+    Flush
+    Close
+
+fn code(command: Command) -> Int:
+    match command:
+        case Command.Read(n):
+            return n
+        case Command.Write(n):
+            return n + 1
+        case Command.Flush:
+            return 3
+        case Command.Close:
+            return 4
+
+fn main():
+    print(code(Command.Read(1)))
+    print(code(Command.Write(1)))
+    print(code(Command.Flush))
+    print(code(Command.Close))

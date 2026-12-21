@@ -1,0 +1,14 @@
+# Compare the call to square in .before.ir with its inline multiply in .after.ir.
+@inline(always)
+fn square(x: Int) -> Int:
+    return x * x
+
+@inline(never)
+fn sum_squares(n: Int) -> Int:
+    var total = 0
+    for i in 0..n:
+        total = total + square(i)
+    return total
+
+fn main():
+    print(sum_squares(32))

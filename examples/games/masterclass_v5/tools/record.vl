@@ -1,0 +1,24 @@
+from std.save import SaveFile
+from std.test import assert
+import std.fs
+
+fn main():
+    try:
+        let dir = fs.make_temp_dir()?
+        let file = SaveFile.path("training", dir)?
+        defer:
+            fs.remove_file(file)
+            fs.remove_file(file + ".bak")
+            fs.remove_dir(dir)
+        assert(SaveFile.load_or("training", 0, directory: dir) == 0)
+        SaveFile.save("training", 105, directory: dir)?
+        SaveFile.save("training", 215, directory: dir)?
+        let best = SaveFile.load[Int]("training", directory: dir)?
+        assert(best == 215)
+        SaveFile.rollback("training", directory: dir)?
+        let old = SaveFile.load[Int]("training", directory: dir)?
+        assert(old == 105)
+        print(f"record {best} rollback {old}")
+    catch reason:
+        print(reason)
+        assert(false)

@@ -1,0 +1,30 @@
+{
+  "name": "velo-studio",
+  "private": true,
+  "version": "5.0.0",
+  "type": "module",
+  "scripts": {
+    "test:game": "node --test scripts/editor-game.test.mjs",
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "codemirror": "^6",
+    "@codemirror/autocomplete": "^6",
+    "@codemirror/lint": "^6",
+    "@codemirror/search": "^6",
+    "@codemirror/commands": "^6",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@codemirror/language": "^6",
+    "@lezer/highlight": "^1",
+    "@tauri-apps/api": "^2",
+    "lucide": "^0.563"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "^5.9",
+    "vite": "^7"
+  }
+}

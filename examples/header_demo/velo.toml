@@ -1,0 +1,7 @@
+[package]
+name = "header_demo"
+version = "0.1.0"
+entry = "src/main.vl"
+
+[build]
+include_dirs = ["include"]

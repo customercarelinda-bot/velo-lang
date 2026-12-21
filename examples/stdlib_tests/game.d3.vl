@@ -1,0 +1,48 @@
+from std.game.d3 import Camera3D, Vec3, Quat, Mat4, Mesh, Model, instances, sun, ambient, fog, sky, point_light
+from std.test import assert, assert_near
+import std.fs as fs
+
+fn main():
+    up = Vec3(0, 1, 0)
+    x = Vec3(1, 0, 0)
+    assert(x.cross(up).z == 1.0)
+    assert((up + x).dot(x) == 1.0)
+    assert_near(Vec3(3, 0, 4).normalized().length(), 1.0, 0.000001)
+    q = Quat.axis_angle(up, 1.5707963267948966)
+    assert_near(q.rotate(x).z, -1.0, 0.000001)
+    m = Mat4.identity() * Mat4.trs(Vec3(2, 3, 4), q, Vec3(2, 1, 1))
+    result = m.transform_point(x)
+    assert_near(result.x, 2.0, 0.00001)
+    assert_near(result.z, 2.0, 0.00001)
+    cam = Camera3D.new()
+    cam.look_at(Vec3(0, 0, 4), Vec3(0, 0, 0))
+    cam.fps_controller()
+    cam.orbit_controller()
+    assert(cam.position().z == 4.0)
+    projected = cam.view_projection(1.5).transform_point(Vec3(0, 0, 0))
+    assert(projected.x == 0.0 and projected.z > 0.0 and projected.z < 1.0)
+    cam.begin()
+    sky(0x1177DDFF, 0xCCCCFFFF)
+    fog(0xCCCCFFFF, 0.1)
+    ambient(0xFFFFFFFF)
+    sun(Vec3(0, -1, 0))
+    point_light(Vec3(1, 1, 0), 0xFF8040FF)
+    Mesh.cube().draw(Vec3(0, 0, 0), rotation: Quat.euler(0.1))
+    Mesh.sphere().draw(up)
+    Mesh.cylinder().draw(x)
+    Mesh.plane().draw(Vec3(0, -1, 0), grid: 1.0)
+    assert(instances() == 4)
+    try:
+        let temp = fs.make_temp_dir()?
+        let path = fs.join(temp, "face.obj")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(temp)
+        fs.write_text(path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")?
+        model = Model.load(path)
+        model.draw(Vec3(0, 0, 0))
+        assert(instances() == 5)
+    catch message:
+        println(message)
+        assert(false)
+    println("std.game.d3 ok")

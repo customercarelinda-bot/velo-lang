@@ -1,0 +1,17 @@
+### Recursively archive the contents of dir, including empty subdirectories.
+### out_zip must be outside dir. Source links and nonportable paths are rejected.
+@extern("velo_std_zip_compress")
+pub fn compress(dir: String, out_zip: String) -> Result[Unit, String]
+
+### Extract at most 100,000 entries and 4 GiB total. Never overwrite files.
+### Use a fresh directory. Failed extractions may leave earlier files in it.
+@extern("velo_std_zip_extract")
+pub fn extract(src_zip: String, out_dir: String) -> Result[Unit, String]
+
+### Read one UTF-8 text file (up to 64 MiB) by its relative slash-separated name.
+@extern("velo_std_zip_read_entry")
+pub fn read_entry(src_zip: String, name: String) -> Result[String, String]
+
+### Read a binary entry up to 64 MiB. Each Int is a byte in 0..=255.
+@extern("velo_std_zip_read_bytes")
+pub fn read_bytes(src_zip: String, name: String) -> Result[Vec[Int], String]

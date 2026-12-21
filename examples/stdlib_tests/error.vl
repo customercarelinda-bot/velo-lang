@@ -1,0 +1,13 @@
+from std.error import Error, ErrorKind, kind, message
+from std.test import assert, assert_eq
+
+fn main():
+    reason = Error(ErrorKind.Io, "读取失败")
+    assert_eq(message(ref reason), "读取失败")
+    assert_eq(f"{reason}", "读取失败")
+    match kind(ref reason):
+        case ErrorKind.Io:
+            assert(true)
+        case _:
+            assert(false)
+    print("std.error ok")

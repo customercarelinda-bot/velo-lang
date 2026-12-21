@@ -1,0 +1,18 @@
+[package]
+name = "velo-ir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+serde.workspace = true
+sha2.workspace = true
+bincode.workspace = true
+velo-sema.workspace = true
+velo-ast.workspace = true
+
+[dev-dependencies]
+velo-parser.workspace = true
+velo-opt.workspace = true

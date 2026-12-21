@@ -1,0 +1,17 @@
+fn statistics(n: Int, seed: Int) -> Int:
+    let table: Map[Int, Int] = Map.new()
+    var state = seed
+    var total = 0
+    for i in 0..n:
+        state = (state * 48271) % 2147483647
+        table.insert(state % 262144, i + 1)
+        state = (state * 48271) % 2147483647
+        match table.get(state % 262144):
+            case Some(value):
+                total = total + value
+            case none:
+                continue
+    return total
+
+n, seed = scan.i64(2)
+println(statistics(n, seed))

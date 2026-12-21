@@ -1,0 +1,38 @@
+@noarc
+fn main():
+    n, m = scan.i64(), scan.i64()
+    region arena:
+        var head = arena.alloc([0] * n)
+        var edges = arena.alloc([0] * (2 * m + 1))
+        # Upper half links to the previous edge, lower half stores the vertex.
+        for i in 0..m:
+            u, v = scan.i64(), scan.i64()
+            k = i * 2 + 1
+            edges[k] = head[u] * 4294967296 + v
+            head[u] = k
+            edges[k + 1] = head[v] * 4294967296 + u
+            head[v] = k + 1
+
+        var dist = arena.alloc([-1] * n)
+        var queue = arena.alloc([0] * n)
+        dist[0] = 0
+        var front = 0
+        var tail = 1
+        while front < tail:
+            u = queue[front]
+            front = front + 1
+            depth = dist[u] + 1
+            var edge = head[u]
+            while edge != 0:
+                pair = edges[edge]
+                v = pair % 4294967296
+                edge = pair / 4294967296
+                if dist[v] < 0:
+                    dist[v] = depth
+                    queue[tail] = v
+                    tail = tail + 1
+
+        var digest = 0
+        for i in 0..n:
+            digest = digest + (i + 1) * dist[i]
+        println(digest)

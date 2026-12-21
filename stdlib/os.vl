@@ -1,0 +1,37 @@
+import std.fs as fs
+
+### Unset variables return none. Present but empty variables return Some("").
+@extern("velo_std_os_getenv")
+pub fn getenv(name: String) -> Option[String]
+
+pub fn env_or(name: String, fallback: String) -> String:
+    match getenv(name):
+        case Some(value):
+            return value
+        case none:
+            return fallback
+
+@extern("velo_std_os_cwd")
+pub fn cwd() -> Result[String, String]
+
+@extern("velo_std_os_temp_dir")
+pub fn temp_dir() -> String
+
+@extern("velo_std_os_platform")
+pub fn platform() -> String
+
+@extern("velo_std_os_arch")
+pub fn arch() -> String
+
+@extern("velo_std_os_pid")
+pub fn pid() -> Int
+
+### Flush standard output and terminate a command-line process with a status code.
+@extern("velo_std_os_exit")
+pub fn exit(status: Int) -> Unit
+
+@extern("velo_std_os_separator")
+pub fn separator() -> String
+
+pub fn path_join(base: String, child: String) -> String:
+    return fs.join(base, child)

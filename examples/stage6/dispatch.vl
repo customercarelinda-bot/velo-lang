@@ -1,0 +1,21 @@
+trait Evaluate:
+    fn value(ref self) -> Int
+    fn scaled(ref self, factor: Int) -> Int
+
+class Meter:
+    reading: Int
+
+impl Evaluate for Meter:
+    fn value(ref self) -> Int:
+        return self.reading
+
+    fn scaled(ref self, factor: Int) -> Int:
+        return self.reading * factor
+
+fn inspect[T](ref item: T) -> Int where T: Evaluate:
+    return item.scaled(6) + item.value()
+
+fn main():
+    let x = Meter(6)
+    print(inspect(ref x))
+    print(x.value())

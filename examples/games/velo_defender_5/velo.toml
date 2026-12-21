@@ -1,0 +1,4 @@
+[package]
+name = "VeloDefender"
+version = "5.0.0"
+entry = "src/main.vl"

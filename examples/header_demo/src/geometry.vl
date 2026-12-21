@@ -1,0 +1,8 @@
+include <geometry.vlh>
+
+struct Point:
+    x: Int
+    y: Int
+
+fn norm_squared(p: Point) -> Int:
+    return square(p.x) + square(p.y)

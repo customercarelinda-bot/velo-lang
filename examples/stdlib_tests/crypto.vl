@@ -1,0 +1,36 @@
+import std.crypto
+from std.test import assert, assert_eq
+
+fn main():
+    assert_eq(crypto.sha256(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert_eq(crypto.sha256("abc"), abc)
+    assert_eq(crypto.base64_encode("Velo"), "VmVsbw==")
+    try:
+        let text = "Velo 你好"
+        assert_eq(crypto.sha256_bytes([97, 98, 99])?, abc)
+        assert_eq(crypto.base64_decode(crypto.base64_encode(text))?, text)
+        assert_eq(crypto.base64_encode_bytes([0, 255, 128])?, "AP+A")
+        let bytes = crypto.base64_decode_bytes("AP+A")?
+        assert_eq(bytes[0], 0)
+        assert_eq(bytes[1], 255)
+        assert_eq(bytes[2], 128)
+    catch detail:
+        print(detail)
+        assert(false)
+    match crypto.base64_decode("invalid!"):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    match crypto.base64_decode("/w=="):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    match crypto.sha256_bytes([256]):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    print("std.crypto ok")

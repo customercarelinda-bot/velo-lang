@@ -1,0 +1,5 @@
+count = scan.i64()
+a, b = scan.i64(count)
+println(a + b)
+values = scan.i64(input_int())
+println(sum(values), scan.str())

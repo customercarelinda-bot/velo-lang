@@ -1,0 +1,84 @@
+# Verify the native fixed point directly, including all headers and padding.
+import std.cli
+import std.crypto
+import std.fs
+import std.os
+
+fn read_u16(data: Vec[Int], pos: Int) -> Int:
+    return data[pos] + data[pos + 1] * 256
+
+fn read_u32(data: Vec[Int], pos: Int) -> Int:
+    return read_u16(data, pos) + 65536 * read_u16(data, pos + 2)
+
+fn image_error(data: Vec[Int]) -> String:
+    if data.len() < 64 or read_u16(data, 0) != 0x5a4d:
+        return "invalid DOS header"
+    let pe = read_u32(data, 60)
+    if pe < 64 or pe + 24 > data.len() or read_u32(data, pe) != 0x4550:
+        return "invalid PE signature"
+    if read_u16(data, pe + 4) != 0x8664:
+        return "expected AMD64"
+    if read_u32(data, pe + 8) != 0:
+        return "nonzero COFF timestamp"
+    let count = read_u16(data, pe + 6)
+    let optional = pe + 24
+    let size = read_u16(data, pe + 20)
+    let sections = optional + size
+    if size < 112 or count == 0 or count > 96 or sections + count * 40 > data.len():
+        return "invalid PE section table"
+    if read_u16(data, optional) != 0x20b or read_u16(data, pe + 22) / 2 % 2 == 0:
+        return "expected a PE32+ executable"
+    let entry = read_u32(data, optional + 16)
+    if entry == 0 or entry >= read_u32(data, optional + 56):
+        return "entry point outside image"
+    var executable = false
+    for i in 0..count:
+        let s = sections + 40 * i
+        let offset = entry - read_u32(data, s + 12)
+        let raw_size = read_u32(data, s + 16)
+        let raw = read_u32(data, s + 20)
+        if raw_size > 0 and (raw < sections + count * 40 or raw + raw_size > data.len()):
+            return "invalid section extent"
+        if offset >= 0 and offset < read_u32(data, s + 8) and offset < raw_size:
+            executable = read_u32(data, s + 36) / 0x20000000 % 2 != 0
+    if not executable:
+        return "entry point has no executable file bytes"
+    return ""
+
+fn digest(path: String, data: Vec[Int]) -> String:
+    let problem = image_error(data)
+    if problem != "":
+        print(f"{path} — {problem}")
+        os.exit(1)
+    match crypto.sha256_bytes(data):
+        case Ok(hash):
+            return hash
+        case Err(message):
+            print(message)
+            os.exit(1)
+            return ""
+
+fn main():
+    let paths = cli.args()
+    if paths.len() != 2:
+        print("Usage  bootstrap <stage2.exe> <stage3.exe>")
+        os.exit(2)
+    try:
+        let a = fs.read_bytes(paths[0])?
+        let b = fs.read_bytes(paths[1])?
+        let first = digest(paths[0], a)
+        let second = digest(paths[1], b)
+        if a.len() != b.len():
+            print(f"Size mismatch ({a.len()} vs {b.len()})")
+            os.exit(1)
+        for i in 0..a.len():
+            if a[i] != b[i]:
+                print(f"Byte mismatch at offset {i} ({a[i]} vs {b[i]})")
+                os.exit(1)
+        if first != second:
+            print("SHA-256 mismatch")
+            os.exit(1)
+        print(first)
+    catch message:
+        print(message)
+        os.exit(1)

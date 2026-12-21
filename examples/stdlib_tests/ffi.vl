@@ -1,0 +1,17 @@
+from std.ffi import Ptr, CString, CStr
+from std.test import assert_eq, assert_true
+
+extern "C" fn strlen(text: CStr) -> usize
+
+fn main():
+    let owned = CString.new("Velo")
+    let view = owned.as_c_str()
+    let p = view.as_ptr()
+    assert_eq(view.len(), 4)
+    assert_eq(view.to_string(), "Velo")
+    assert_eq(p.address(), owned.as_ptr().address())
+    assert_true(Ptr.null().is_null())
+    unsafe:
+        assert_eq(strlen(view), 4)
+        assert_eq(CStr.from_ptr(p).to_string(), "Velo")
+    print("std.ffi ok")

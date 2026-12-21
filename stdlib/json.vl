@@ -1,0 +1,184 @@
+import std.collections
+
+### Syntax and encoding errors include the source line and column.
+@extern("velo_std_json_parse")
+pub fn parse(source: String) -> Result[Json, String]
+
+@extern("velo_std_json_compact")
+pub fn stringify(value: Json) -> String
+
+@extern("velo_std_json_pretty")
+pub fn pretty(value: Json) -> String
+
+@extern("velo_std_json_null")
+pub fn null() -> Json
+
+@extern("velo_std_json_object")
+pub fn object() -> Json
+
+@extern("velo_std_json_array")
+pub fn array() -> Json
+
+@extern("velo_std_json_string")
+pub fn from_string(value: String) -> Json
+
+@extern("velo_std_json_int")
+pub fn from_int(value: Int) -> Json
+
+@extern("velo_std_json_uint")
+pub fn from_uint(value: UInt) -> Json
+
+### Non-finite floats serialize as JSON null.
+@extern("velo_std_json_float")
+pub fn from_float(value: Float) -> Json
+
+@extern("velo_std_json_bool")
+pub fn from_bool(value: Bool) -> Json
+
+@extern("velo_std_json_kind")
+fn json_kind(value: Json) -> String
+
+@extern("velo_std_json_len")
+fn json_len(value: Json) -> Int
+
+@extern("velo_std_json_at")
+fn json_at(value: Json, index: Int) -> Option[Json]
+
+@extern("velo_std_json_get")
+fn json_get(value: Json, key: String) -> Option[Json]
+
+@extern("velo_std_json_keys")
+fn json_keys(value: Json) -> Vec[String]
+
+@extern("velo_std_json_read_string")
+fn read_string(value: Json) -> Option[String]
+
+@extern("velo_std_json_read_int")
+fn read_int(value: Json) -> Option[Int]
+
+@extern("velo_std_json_read_uint")
+fn read_uint(value: Json) -> Option[UInt]
+
+@extern("velo_std_json_read_float")
+fn read_float(value: Json) -> Option[Float]
+
+@extern("velo_std_json_read_bool")
+fn read_bool(value: Json) -> Option[Bool]
+
+@extern("velo_std_json_put")
+fn put_value(target: Json, key: String, value: Json) -> Bool
+
+@extern("velo_std_json_push")
+fn push_value(target: Json, value: Json) -> Bool
+
+### Implement this trait to serialize custom records with dumps.
+pub trait ToJson:
+    fn to_json(ref self) -> Json
+
+impl ToJson for Json:
+    fn to_json(ref self) -> Json:
+        return self
+
+impl ToJson for String:
+    fn to_json(ref self) -> Json:
+        return from_string(self)
+
+impl ToJson for Int:
+    fn to_json(ref self) -> Json:
+        return from_int(self)
+
+impl ToJson for UInt:
+    fn to_json(ref self) -> Json:
+        return from_uint(self)
+
+impl ToJson for Bool:
+    fn to_json(ref self) -> Json:
+        return from_bool(self)
+
+impl ToJson for Float:
+    fn to_json(ref self) -> Json:
+        return from_float(self)
+
+impl ToJson for Char:
+    fn to_json(ref self) -> Json:
+        return from_string(f"{self}")
+
+impl[T] ToJson for Vec[T] where T: ToJson:
+    fn to_json(ref self) -> Json:
+        var result = array()
+        for value in self:
+            push_value(result, value.to_json())
+        return result
+
+impl[T] ToJson for Map[String, T] where T: ToJson:
+    fn to_json(ref self) -> Json:
+        var result = object()
+        for key in self.keys():
+            match self.get(key):
+                case Some(value):
+                    put_value(result, key, value.to_json())
+                case none:
+                    continue
+        return result
+
+impl[T] ToJson for Option[T] where T: ToJson:
+    fn to_json(ref self) -> Json:
+        match self:
+            case Some(value):
+                return value.to_json()
+            case none:
+                return null()
+
+impl Json:
+    pub fn kind(ref self) -> String:
+        return json_kind(self)
+
+    pub fn is_null(ref self) -> Bool:
+        return self.kind() == "null"
+
+    pub fn len(ref self) -> Int:
+        return json_len(self)
+
+    pub fn at(ref self, index: Int) -> Option[Json]:
+        return json_at(self, index)
+
+    pub fn get(ref self, key: String) -> Option[Json]:
+        return json_get(self, key)
+
+    pub fn keys(ref self) -> Vec[String]:
+        return json_keys(self)
+
+    pub fn as_string(ref self) -> Option[String]:
+        return read_string(self)
+
+    pub fn as_int(ref self) -> Option[Int]:
+        return read_int(self)
+
+    pub fn as_uint(ref self) -> Option[UInt]:
+        return read_uint(self)
+
+    pub fn as_float(ref self) -> Option[Float]:
+        return read_float(self)
+
+    pub fn as_bool(ref self) -> Option[Bool]:
+        return read_bool(self)
+
+    ### Write a snapshot of value. Returns false if the target is not an object.
+    pub fn put[T](ref var self, key: String, value: T) -> Bool where T: ToJson:
+        return put_value(self, key, value.to_json())
+
+    ### Append a snapshot of value. Returns false if the target is not an array.
+    pub fn push[T](ref var self, value: T) -> Bool where T: ToJson:
+        return push_value(self, value.to_json())
+
+    pub fn stringify(ref self) -> String:
+        return stringify(self)
+
+    pub fn pretty(ref self) -> String:
+        return pretty(self)
+
+pub fn loads(source: String) -> Result[Json, String]:
+    return parse(source)
+
+pub fn dumps[T](value: T) -> String where T: ToJson:
+    return stringify(value.to_json())

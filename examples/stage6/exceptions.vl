@@ -1,0 +1,17 @@
+fn divide(n: Int, d: Int) -> Result[Int, String]:
+    defer:
+        print("leave")
+    if d == 0:
+        raise "division by zero"
+    return Ok(n / d)
+
+fn main():
+    defer:
+        print("done")
+    try:
+        let a = divide(84, 2)?
+        print(a)
+        let b = divide(7, 0)?
+        print(b)
+    catch reason:
+        print(reason)

@@ -1,0 +1,7 @@
+fn nt_bytes(text: String) -> Vec[Int]
+fn nt_read(path: Vec[Int]) -> Vec[Int]
+fn nt_write(path: Vec[Int], data: Vec[Int]) -> Int
+fn nt_dir(path: Vec[Int]) -> Bool
+fn nt_args() -> Vec[Vec[Int]]
+fn nt_say(data: Vec[Int])
+fn nt_exit(status: Int)

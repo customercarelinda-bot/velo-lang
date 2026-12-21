@@ -1,0 +1,59 @@
+### A capacity of zero creates an unbounded FIFO.
+@extern("velo_std_channel")
+pub fn channel[T](capacity: Int) -> std.sync.Channel[T]
+
+@extern("velo_std_channel_send")
+fn send_value[T](queue: std.sync.Channel[T], value: T) -> Bool
+
+@extern("velo_std_channel_recv")
+fn recv_value[T](queue: std.sync.Channel[T]) -> Option[T]
+
+@extern("velo_std_channel_close")
+fn close_channel[T](queue: std.sync.Channel[T])
+
+impl[T] std.sync.Channel[T]:
+    pub fn new(capacity: Int) -> Self:
+        return channel[T](capacity)
+
+    ### Wait for space, or return false if the channel was closed.
+    pub fn send(ref self, value: T) -> Bool:
+        return send_value(self, value)
+
+    ### A closed queue still delivers its buffered values before returning none.
+    pub fn recv(ref self) -> Option[T]:
+        return recv_value(self)
+
+    pub fn close(ref self):
+        close_channel(self)
+
+@extern("velo_std_mutex")
+pub fn mutex[T](value: T) -> std.sync.Mutex[T]
+
+@extern("velo_std_mutex_get")
+fn read_value[T](lock: std.sync.Mutex[T]) -> T
+
+@extern("velo_std_mutex_swap")
+fn replace_value[T](lock: std.sync.Mutex[T], value: T) -> T
+
+@extern("velo_std_mutex_update")
+fn update_value[T](lock: std.sync.Mutex[T], transform: fn(T) -> T) -> T
+
+impl[T] std.sync.Mutex[T]:
+    pub fn new(value: T) -> Self:
+        return mutex(value)
+
+    pub fn get(ref self) -> T:
+        # Returning a named value copies structs before exposing them to callers.
+        let snapshot = read_value(self)
+        return snapshot
+
+    pub fn set(ref self, value: T):
+        replace_value(self, value)
+
+    pub fn swap(ref self, value: T) -> T:
+        return replace_value(self, value)
+
+    ### The transform executes while holding the lock. Returns the new value.
+    pub fn update(ref self, transform: fn(T) -> T) -> T:
+        let snapshot = update_value(self, transform)
+        return snapshot

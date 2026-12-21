@@ -1,0 +1,8 @@
+fn offset(base: Int) -> fn(Int) -> Int:
+    return lambda (x: Int) => x + base
+
+fn main():
+    let plus_two = offset(2)
+    let plus_ten = offset(10)
+    print(plus_two(40))
+    print(plus_ten(5))

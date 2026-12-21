@@ -1,0 +1,6 @@
+include <ir.vlh>
+include <backend/wasm_native.vlh>
+
+### Empty output indicates an unsupported instruction or an invalid entry point.
+fn wasm_emit(graphs: Vec[IrGraph]) -> Vec[Int]
+fn wasm_emit_named(graphs: Vec[IrGraph], words: Vec[String]) -> Vec[Int]

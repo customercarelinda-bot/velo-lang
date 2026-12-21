@@ -1,0 +1,10 @@
+from std.db import LocalDb
+fn main():
+    let db = LocalDb.open("play.redb")
+    try:
+        db.put("best", "ada", "980")?
+        let mark = db.get("best", "ada")?
+        println(mark ?? "0")
+        db.close()?
+    catch message:
+        println(message)

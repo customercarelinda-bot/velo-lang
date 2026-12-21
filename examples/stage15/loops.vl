@@ -1,0 +1,44 @@
+# Inspect with velo check --ir -O3 examples/stage15/loops.vl
+@inline(never)
+fn exchange(n: Int, x: Int, y: Int) -> Int:
+    if n == 0:
+        return x
+    return exchange(n - 1, y, x)
+
+@inline(never)
+fn triangular(n: Int) -> Int:
+    var total = 0
+    for i in 0..n:
+        total = total + i
+    return total
+
+@inline(never)
+fn transform(mut c: Vec[f64], a: Vec[f64], b: Vec[f64], d: Vec[f64]):
+    for i in 0..a.len():
+        c[i] = a[i] * b[i] + d[i]
+
+@inline(never)
+fn integers(mut out: Vec[Int], a: Vec[Int], b: Vec[Int]):
+    for i in 0..a.len():
+        out[i] = a[i] * b[i]
+
+@cfg(opt = "O3")
+const DEPTH: Int = 1000001
+
+@cfg(not(opt = "O3"))
+const DEPTH: Int = 101
+
+fn main():
+    # At O3 use one million tail calls. Keep unoptimized runs within the stack.
+    print(exchange(DEPTH, 5, 9))
+    print(triangular(23))
+    let a = [2.0] * 19
+    let b = [3.0] * 19
+    var c = [0.0] * 19
+    transform(c, a, b, a)
+    print(c[0] + c[18])
+    var x = [5] * 19
+    x[13] = 1000000000
+    var dst = [0] * 19
+    integers(dst, x, x)
+    print(dst[0] + dst[13] + dst[18])

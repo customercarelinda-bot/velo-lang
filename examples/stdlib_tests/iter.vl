@@ -1,0 +1,43 @@
+import std.iter as it
+from std.test import assert, assert_eq
+
+struct Item:
+    value: Int
+
+fn main():
+    var records = [Item(17)]
+    var snapshot = it.from_vec(records)
+    records[0].value = 99
+    match it.next(ref var snapshot):
+        case Some(first):
+            assert_eq(first.value, 17)
+        case none:
+            assert(false)
+    var source = ["a", "b", "c", "d"]
+    var cursor = it.from_vec(source)
+    source[0] = "changed"
+    match it.next(ref var cursor):
+        case Some(head):
+            assert_eq(head, "a")
+        case none:
+            assert(false)
+    assert_eq(it.remaining(ref cursor), 3)
+    for item in cursor:
+        if item == "b":
+            continue
+        assert_eq(item, "c")
+        break
+    assert_eq(it.remaining(ref cursor), 1)
+    tail = [item for item in cursor]
+    assert_eq(tail.len(), 1)
+    assert_eq(tail[0], "d")
+    for attempt in 0..2:
+        match it.next(ref var cursor):
+            case Some(_):
+                assert(false)
+            case none:
+                assert_eq(it.remaining(ref cursor), 0)
+    selected = [n * 2 for n in it.from_vec([2, -3, 4]) if n > 0]
+    assert_eq(selected.len(), 2)
+    assert_eq(selected[1], 8)
+    print("std.iter ok")

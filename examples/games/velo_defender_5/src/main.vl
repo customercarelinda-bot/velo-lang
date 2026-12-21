@@ -1,0 +1,1232 @@
+# Velo Defender V · 长夜守望
+from std.game import Window, Canvas, Camera2D, Texture, SpriteSheet, Filter, Color, Vec2, Key, Mouse, Align, input, time
+from std.game.audio import sfx, audio, Wave
+from std.game.tilemap import Grid
+from std.ai import FSM
+from std.save import SaveFile
+from std.math import sin, cos, hypot
+from std.os import env_or
+from std.test import assert
+import std.csv
+import std.game.i18n
+import std.time as clock
+
+const GOLD: Int = 0xFFD487FF
+const PAPER: Int = 0xFFF3D7FF
+const MIST: Int = 0xB5C3D7FF
+const MINT: Int = 0x72FAD7FF
+const INK: Int = 0x10182DFF
+const EMBER: Int = 0xFF815FFF
+const ICE: Int = 0x8DDAFFFF
+const SLOT: String = "defender5"
+
+struct Profile:
+    cleared: Int
+    coins: Int
+    volume: Int
+    language: Int
+    first: Int
+    second: Int
+    third: Int
+    supply: Int
+    shake: Int
+
+struct Stage:
+    start: Float
+    finish: Float
+    first: Int
+    waves: Int
+    funds: Int
+    life: Int
+    reward: Int
+    meteor: Float
+    recharge: Float
+    bonus: Int
+
+struct WavePlan:
+    count: Int
+    interval: Float
+    base: Int
+    elite: Int
+    every: Int
+    health: Float
+    hasBoss: Bool
+    bounty: Int
+
+struct EnemyType:
+    health: Float
+    speed: Float
+    leak: Int
+    bounty: Int
+    scale: Float
+
+struct Tower:
+    label: String
+    cost: Int
+    power: Float
+    radius: Float
+    delay: Float
+    splash: Float
+    slow: Float
+    velocity: Float
+
+struct Cell:
+    level: Int
+    x: Int
+    y: Int
+
+struct Site:
+    level: Int
+    x: Float
+    y: Float
+
+class Rules:
+    stages: Vec[Stage]
+    waves: Vec[WavePlan]
+    foes: Vec[EnemyType]
+    towers: Vec[Tower]
+    roads: Vec[Cell]
+    sites: Vec[Site]
+
+class Pad:
+    x: Float
+    y: Float
+    kind: Int
+    cooldown: Float
+    value: Int
+    blink: Float
+
+class Creep:
+    kind: Int
+    hp: Float
+    cap: Float
+    x: Float
+    y: Float
+    cell: Int
+    slow: Float
+    flash: Float
+    brain: FSM
+    rage: Bool
+
+@soa
+struct Bolt:
+    x: Float
+    y: Float
+    target: Int
+    tower: Int
+
+@soa
+struct Spark:
+    x: Float
+    y: Float
+    vx: Float
+    vy: Float
+    life: Float
+    color: Int
+
+class Battle:
+    level: Int
+    path: Vec[Vec2]
+    pads: Vec[Pad]
+    enemies: Vec[Creep]
+    shots: Vec[Bolt]
+    sparks: Vec[Spark]
+    wave: Int
+    running: Bool
+    spawned: Int
+    timer: Float
+    gold: Int
+    life: Int
+    score: Int
+    kills: Int
+    selected: Int
+    build: Int
+    casting: Bool
+    charge: Float
+    blast: Float
+    bx: Float
+    by: Float
+    tremor: Float
+    speed: Int
+    alert: Float
+    boss: Int
+    result: Int
+
+fn read_rules() -> Rules:
+    return Rules(csv.read_as[Stage]("assets/levels.csv"), csv.read_as[WavePlan]("assets/waves.csv"), csv.read_as[EnemyType]("assets/foes.csv"), csv.read_as[Tower]("assets/towers.csv"), csv.read_as[Cell]("assets/roads.csv"), csv.read_as[Site]("assets/pads.csv"))
+
+fn position(x: Float, y: Float) -> Vec2:
+    return Vec2(60.0 + x * 58.0, 161.0 + y * 58.0)
+
+fn start_level(r: Rules, level: Int, supply: Int) -> Battle:
+    let config = r.stages[level]
+    var costs: Vec[Vec[Int]] = Vec.new()
+    for row in 0..8:
+        costs.push([0] * 16)
+    for tile in r.roads:
+        if tile.level == level:
+            costs[tile.y][tile.x] = 1
+    let grid = Grid.from_costs(costs)
+    let lane = grid.find_path(Vec2(0.0, config.start), Vec2(15.0, config.finish))
+    grid.release()
+    var route: Vec[Vec2] = Vec.new()
+    for c in lane:
+        route.push(position(c.x, c.y))
+    var pads: Vec[Pad] = Vec.new()
+    for site in r.sites:
+        if site.level == level:
+            let p = position(site.x, site.y)
+            pads.push(Pad(p.x, p.y, -1, 0.0, 0, 0.0))
+    let enemies: Vec[Creep] = Vec.new()
+    let shots: Vec[Bolt] = Vec.new()
+    let sparks: Vec[Spark] = Vec.new()
+    return Battle(level, route, pads, enemies, shots, sparks, 0, false, 0, 0.0, config.funds + supply * 15, config.life, 0, 0, -1, 0, false, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 0.0, -1, 0)
+
+fn tr(key: String) -> String:
+    return i18n.tr(key)
+
+fn set_locale(language: Int):
+    if language == 1:
+        i18n.load("assets/locales/en.csv")
+    else:
+        i18n.load("assets/locales/zh.csv")
+
+fn store_profile(p: Profile) -> Bool:
+    match SaveFile.save(SLOT, p):
+        case Ok(_):
+            return true
+        case Err(_):
+            return false
+
+fn profile() -> Profile:
+    return SaveFile.load_or(SLOT, Profile(0, 0, 6, 0, 0, 0, 0, 0, 1))
+
+fn reward(p: Profile, b: Battle, r: Rules) -> Profile:
+    var s = p
+    if b.result == 1:
+        s.cleared = max(s.cleared, b.level + 1)
+        s.coins = s.coins + r.stages[b.level].reward
+    let points = b.score
+    if points > s.first:
+        s.third = s.second
+        s.second = s.first
+        s.first = points
+    elif points > s.second:
+        s.third = s.second
+        s.second = points
+    elif points > s.third:
+        s.third = points
+    return s
+
+fn tint(kind: Int) -> Int:
+    if kind == 0:
+        return MINT
+    if kind == 1:
+        return EMBER
+    return ICE
+
+fn wave_plan(b: Battle, r: Rules) -> WavePlan:
+    return r.waves[r.stages[b.level].first + b.wave]
+
+
+# Combat. The wave keeps stable enemy indices until every homing shot retires.
+fn burst(mut b: Battle, x: Float, y: Float, count: Int, color: Int):
+    var a = x + y
+    var force = 48.0
+    for i in 0..count:
+        b.sparks.push(Spark(x, y, cos(a) * force, sin(a) * force - 42.0, 0.30 + 0.001 * force, color))
+        a = a + 2.39996
+        force = force + 19.0
+        if force > 212.0:
+            force = 54.0
+
+fn particles(mut items: Vec[Spark], dt: Float):
+    var i = items.len()
+    while i > 0:
+        i = i - 1
+        items[i].life = items[i].life - dt
+        if items[i].life <= 0.0:
+            items[i] = items[items.len() - 1]
+            items.pop()
+        else:
+            items[i].x = items[i].x + items[i].vx * dt
+            items[i].y = items[i].y + items[i].vy * dt
+            items[i].vy = items[i].vy + 212.0 * dt
+
+fn buy(mut b: Battle, r: Rules, site: Int, kind: Int):
+    let cost = r.towers[kind].cost
+    if b.gold < cost:
+        b.alert = 1.25
+        sfx.hit(volume: 0.12)
+        return
+    b.gold = b.gold - cost
+    var pad = b.pads[site]
+    pad.kind = kind
+    pad.value = pad.value + cost
+    pad.cooldown = 0.0
+    pad.blink = 0.32
+    b.selected = -1
+    b.alert = 0.0
+    let px = pad.x
+    let py = pad.y
+    burst(b, px, py, 20, tint(kind / 5))
+    sfx.coin(volume: 0.23)
+
+fn wave_start(mut b: Battle, r: Rules):
+    if b.running or b.result != 0:
+        return
+    let empty: Vec[Creep] = Vec.new()
+    b.enemies = empty
+    b.boss = -1
+    b.running = true
+    b.spawned = 0
+    b.timer = 0.0
+    b.selected = -1
+    if wave_plan(b, r).hasBoss:
+        sfx.play_melody("A2:0.5 C3:0.5 D3:2", bpm: 104, wave: Wave.Triangle)
+    else:
+        sfx.click()
+
+fn send_enemy(mut b: Battle, r: Rules, plan: WavePlan):
+    let number = b.spawned + 1
+    var kind = plan.base
+    if number % plan.every == 0:
+        kind = plan.elite
+    if plan.hasBoss and number == plan.count * 2 / 3:
+        kind = 3
+        b.boss = b.enemies.len()
+        b.tremor = 0.25
+        sfx.explosion()
+    let brain = FSM.new()
+    brain.on("chase", "wounded", "rage").on("rage", "near", "attack")
+    brain.on("chase", "dash", "sprint").on("sprint", "recover", "chase").on("sprint", "near", "attack")
+    let hp = r.foes[kind].health * plan.health
+    let start = b.path[0]
+    b.enemies.push(Creep(kind, hp, hp, start.x - 42.0, start.y, 0, 0.0, 0.0, brain, false))
+    b.spawned = number
+    b.timer = b.timer + plan.interval
+
+fn walk(mut b: Battle, r: Rules, dt: Float):
+    for i in 0..b.enemies.len():
+        var e = b.enemies[i]
+        if e.hp <= 0.0:
+            continue
+        let unit = r.foes[e.kind]
+        e.flash = max(0.0, e.flash - dt)
+        e.slow = max(0.0, e.slow - dt)
+        # At the gate a hit is fatal for the boss or the beacon.
+        if e.cell >= b.path.len():
+            if e.brain.send("near") == "attack":
+                b.life = max(0, b.life - unit.leak)
+                b.tremor = 0.30
+                sfx.hit()
+                let px = e.x
+                let py = e.y
+                burst(b, px, py, 22, EMBER)
+                e.hp = 0.0
+            continue
+        if e.cell == 0:
+            e.brain.update(true, false)
+        if e.kind == 3 and not e.rage and e.hp < e.cap * 0.5:
+            e.rage = e.brain.send("wounded") == "rage"
+            let px = e.x
+            let py = e.y
+            burst(b, px, py, 48, EMBER)
+            b.tremor = 0.34
+            sfx.explosion()
+        var speed = unit.speed
+        if e.rage:
+            speed = speed * 1.75
+        if e.kind == 1 and e.brain.state() == "sprint":
+            speed = speed * 1.65
+        if e.slow > 0.0:
+            speed = speed * 0.48
+        let target = b.path[e.cell]
+        let dx = target.x - e.x
+        let dy = target.y - e.y
+        let d = hypot(dx, dy)
+        if d <= speed * dt:
+            e.x = target.x
+            e.y = target.y
+            e.cell = e.cell + 1
+            if e.kind == 1:
+                if e.cell % 6 == 1:
+                    e.brain.send("dash")
+                elif e.cell % 6 == 3:
+                    e.brain.send("recover")
+        else:
+            e.x = e.x + dx * speed * dt / d
+            e.y = e.y + dy * speed * dt / d
+
+fn strike(mut b: Battle, r: Rules, victim: Int, damage: Float, slow: Float):
+    var e = b.enemies[victim]
+    if e.hp <= 0.0:
+        return
+    e.hp = e.hp - damage
+    e.slow = max(e.slow, slow)
+    e.flash = 0.09
+    if e.hp <= 0.0:
+        b.kills = b.kills + 1
+        b.gold = b.gold + r.foes[e.kind].bounty
+        b.score = b.score + r.foes[e.kind].bounty * 10
+        if e.kind == 3:
+            let px = e.x
+            let py = e.y
+            burst(b, px, py, 148, GOLD)
+            b.tremor = 0.42
+            sfx.explosion()
+        else:
+            let px = e.x
+            let py = e.y
+            burst(b, px, py, 16, GOLD)
+
+fn meteor(mut b: Battle, r: Rules, x: Float, y: Float):
+    if b.charge > 0.0 or not b.running:
+        return
+    let level = r.stages[b.level]
+    b.charge = level.recharge
+    b.tremor = 0.32
+    b.blast = 0.46
+    b.bx = x
+    b.by = y
+    b.casting = false
+    for i in 0..b.enemies.len():
+        let e = b.enemies[i]
+        if hypot(e.x - x, e.y - y) <= 125.0:
+            strike(b, r, i, level.meteor, 0.9)
+    burst(b, x, y, 98, EMBER)
+    sfx.explosion()
+
+fn fire(mut b: Battle, r: Rules, dt: Float):
+    for j in 0..b.pads.len():
+        var pad = b.pads[j]
+        if pad.kind < 0:
+            continue
+        pad.cooldown = pad.cooldown - dt
+        if pad.cooldown > 0.0:
+            continue
+        let stats = r.towers[pad.kind]
+        var chosen = -1
+        var farthest = -1
+        for i in 0..b.enemies.len():
+            let foe = b.enemies[i]
+            if foe.hp > 0.0 and foe.cell > farthest and hypot(pad.x - foe.x, pad.y - foe.y) <= stats.radius:
+                chosen = i
+                farthest = foe.cell
+        if chosen >= 0:
+            b.shots.push(Bolt(pad.x, pad.y - 35.0, chosen, pad.kind))
+            pad.cooldown = stats.delay
+            pad.blink = 0.13
+            if pad.kind / 5 == 1:
+                sfx.hit(volume: 0.09)
+            elif j % 3 == 0:
+                sfx.laser(volume: 0.035)
+
+fn projectiles(mut b: Battle, r: Rules, dt: Float):
+    var i = b.shots.len()
+    while i > 0:
+        i = i - 1
+        let victim = b.shots[i].target
+        let e = b.enemies[victim]
+        let stats = r.towers[b.shots[i].tower]
+        let dx = e.x - b.shots[i].x
+        let dy = e.y - 12.0 - b.shots[i].y
+        let d = hypot(dx, dy)
+        if d > stats.velocity * dt + 3.0 and e.hp > 0.0:
+            b.shots[i].x = b.shots[i].x + dx * stats.velocity * dt / d
+            b.shots[i].y = b.shots[i].y + dy * stats.velocity * dt / d
+            continue
+        if e.hp > 0.0:
+            if stats.splash > 0.0:
+                let hue = tint(b.shots[i].tower / 5)
+                let px = e.x
+                let py = e.y
+                burst(b, px, py, 14, hue)
+                for k in 0..b.enemies.len():
+                    let other = b.enemies[k]
+                    if hypot(other.x - e.x, other.y - e.y) <= stats.splash:
+                        strike(b, r, k, stats.power, stats.slow)
+            else:
+                strike(b, r, victim, stats.power, 0.0)
+        b.shots[i] = b.shots[b.shots.len() - 1]
+        b.shots.pop()
+
+fn simulate(mut b: Battle, r: Rules, dt: Float):
+    particles(b.sparks, dt)
+    b.alert = max(0.0, b.alert - dt)
+    b.tremor = max(0.0, b.tremor - dt)
+    b.blast = max(0.0, b.blast - dt)
+    for j in 0..b.pads.len():
+        b.pads[j].blink = max(0.0, b.pads[j].blink - dt)
+    if not b.running:
+        return
+    let plan = wave_plan(b, r)
+    let stage = r.stages[b.level]
+    b.charge = max(0.0, b.charge - dt)
+    b.timer = b.timer - dt
+    if b.spawned < plan.count and b.timer <= 0.0:
+        send_enemy(b, r, plan)
+    walk(b, r, dt)
+    fire(b, r, dt)
+    projectiles(b, r, dt)
+    if b.life <= 0:
+        b.result = -1
+        b.running = false
+        sfx.gameover()
+        return
+    if b.spawned < plan.count or b.shots.len() > 0:
+        return
+    for e in b.enemies:
+        if e.hp > 0.0:
+            return
+    b.running = false
+    b.casting = false
+    b.gold = b.gold + plan.bounty
+    b.score = b.score + stage.bonus * b.life
+    b.charge = 0.0
+    if b.wave + 1 == stage.waves:
+        b.result = 1
+        sfx.play_melody("G4 C5 E5 G5:2 E5 C6:3", bpm: 156)
+    else:
+        b.wave = b.wave + 1
+        sfx.powerup()
+
+# Test driver builds using regular prices, targets, cooldowns and damage.
+fn deploy(mut b: Battle, r: Rules):
+    let order = [0, 5, 10, 0, 0, 5, 10, 0, 0]
+    for i in 0..b.pads.len():
+        if b.pads[i].kind < 0 and b.gold >= r.towers[order[i]].cost:
+            buy(b, r, i, order[i])
+    for j in 0..b.pads.len():
+        let kind = b.pads[j].kind
+        if kind >= 0 and kind % 5 < 3:
+            var step = kind + 2
+            if kind % 5 == 0:
+                step = kind + 1
+            if b.gold >= r.towers[step].cost:
+                buy(b, r, j, step)
+    wave_start(b, r)
+
+
+# Interface primitives use logical pixels, including all touch hit tests.
+fn hit(x: Float, y: Float, w: Float, h: Float) -> Bool:
+    let p = input.mouse_pos()
+    return p.x >= x and p.x < x + w and p.y >= y and p.y < y + h
+
+fn click(x: Float, y: Float, w: Float, h: Float) -> Bool:
+    return input.mouse_pressed(Mouse.Left) and hit(x, y, w, h)
+
+fn center(g: Canvas, text: String, x: Float, y: Float, size: Float, color: Int):
+    g.text(text, x, y, size, color, align: Align.Center)
+
+fn diamond(g: Canvas, x: Float, y: Float, size: Float, hue: Int):
+    g.rect(x - size, y - size, size * 2.0, size * 2.0, hue, rotation: 0.785)
+
+fn panel(g: Canvas, x: Float, y: Float, w: Float, h: Float):
+    g.round_rect(x, y + 5.0, w, h, 12.0, 0x0508187E)
+    g.round_rect(x, y, w, h, 12.0, 0x111C32F7)
+    g.round_rect(x + 1.0, y + 1.0, w - 2.0, h - 2.0, 11.0, 0x9AAACA7C, stroke: 1.5)
+
+fn button(g: Canvas, text: String, x: Float, y: Float, w: Float, h: Float, primary: Bool) -> Bool:
+    let over = hit(x, y, w, h)
+    var fill = 0x203350F5
+    var edge = 0x516280FF
+    var ink = PAPER
+    if over:
+        fill = 0x315471FF
+        edge = MINT
+    if primary:
+        fill = 0xF8BC62FF
+        edge = 0xFFDF98FF
+        ink = 0x24192BFF
+        if over:
+            fill = 0xFFDA83FF
+    g.round_rect(x, y + 4.0, w, h, 8.0, 0x080A1BAA)
+    g.round_rect(x, y, w, h, 8.0, fill)
+    g.round_rect(x, y, w, h, 8.0, edge, stroke: 1.7)
+    if primary and w > 164.0:
+        diamond(g, x + 19.0, y + h * 0.5, 3.0, 0x9E542CFF)
+        diamond(g, x + w - 19.0, y + h * 0.5, 3.0, 0x9E542CFF)
+    center(g, text, x + w * 0.5, y + h * 0.5 - 14.0, 22.0, ink)
+    if over and input.mouse_pressed(Mouse.Left):
+        sfx.click(volume: 0.18)
+        return true
+    return false
+
+fn level_name(i: Int) -> String:
+    return tr(f"level{i}")
+
+fn backdrop(g: Canvas, sky: Texture, elapsed: Float):
+    var t = elapsed
+    g.sprite(sky, 0.0, 0.0, 1280.0, 720.0)
+    g.circle(972.0, 106.0, 47.0 + 9.0 * sin(t * 2.3), 0x83FFF626, blend: 1)
+    for i in 0..12:
+        let x = 46.0 + 42.0 * sin(t + 0.2)
+        let y = 16.0 * cos(t * 1.2)
+        g.circle(972.0 + x * cos(t * 0.8), 115.0 + y, 1.5, PAPER)
+        t = t + 2.63
+
+fn title(g: Canvas, t: Float):
+    g.line(91.0, 130.0, 410.0, 130.0, 0xFFD994A0, 1.5)
+    diamond(g, 87.0, 130.0, 4.5, GOLD)
+    diamond(g, 417.0, 130.0, 4.5, GOLD)
+    g.text("V  E  L  O", 81.0, 137.0, 48.0, GOLD, shadow: Vec2(0.0, 3.0))
+    g.text("DEFENDER", 75.0, 175.0, 99.0, 0xFFF3D4FF, outline: 1.8, edge: 0xFFF3D4FF, shadow: Vec2(0.0, 6.0), shade: 0x14152BFF)
+    g.text(tr("brand"), 87.0, 293.0, 26.0, MINT)
+    g.line(83.0, 347.0, 429.0, 347.0, 0xFFF1B56B, 1.5)
+    let k = 5.0 + 1.8 * sin(t * 2.0)
+    diamond(g, 61.0, 419.0, k, GOLD)
+
+fn campaign(g: Canvas, maps: Vec[Texture], sheet: SpriteSheet, p: Profile, r: Rules) -> Int:
+    center(g, tr("pick"), 640.0, 60.0, 44.0, PAPER)
+    var x = 100.0
+    var pick = -1
+    for i in 0..3:
+        let ready = p.cleared >= i
+        var edge = 0x5C6275FF
+        if ready:
+            edge = GOLD
+        let stage = r.stages[i]
+        panel(g, x, 155.0, 340.0, 332.0)
+        g.sprite(maps[i], x + 9.0, 164.0, 322.0, 184.0)
+        g.rect(x + 9.0, 164.0, 322.0, 184.0, 0x090D223C)
+        g.frame(sheet, 3, x + 115.0, 198.0, 110.0, 124.0)
+        if not ready:
+            g.rect(x + 9.0, 164.0, 322.0, 184.0, 0x101528A0)
+        g.round_rect(x + 17.0, 172.0, 60.0, 35.0, 8.0, 0x10182DEA)
+        center(g, f"0{i + 1}", x + 47.0, 175.0, 20.0, edge)
+        center(g, level_name(i), x + 170.0, 362.0, 28.0, PAPER)
+        center(g, tr(f"info{i}"), x + 170.0, 404.0, 18.0, MIST)
+        if ready:
+            let waveLabel = tr("wave")
+            var status = f"{waveLabel}   {stage.waves}    /    +{stage.reward}"
+            if i < p.cleared:
+                status = tr("clear")
+            center(g, status, x + 170.0, 443.0, 20.0, MINT)
+            if hit(x, 155.0, 340.0, 332.0):
+                g.round_rect(x, 155.0, 340.0, 332.0, 12.0, GOLD, stroke: 3.0)
+            if click(x, 155.0, 340.0, 332.0):
+                pick = i
+        else:
+            center(g, tr("lock"), x + 170.0, 443.0, 18.0, MIST)
+        x = x + 370.0
+    let purse = tr("coins")
+    let name = tr("supply")
+    g.text(f"{purse}   {p.coins}      /      {name}   {p.supply} / 3", 111.0, 537.0, 23.0, GOLD)
+    g.text(tr("supplyhint"), 111.0, 578.0, 16.0, MIST)
+    var bargain = tr("boost") + "   /   40"
+    if p.supply >= 3:
+        bargain = tr("max")
+    if button(g, bargain, 586.0, 541.0, 338.0, 58.0, p.coins >= 40 and p.supply < 3):
+        pick = 4
+    if button(g, tr("back"), 960.0, 541.0, 216.0, 58.0, false):
+        pick = 5
+    return pick
+
+fn label(g: Canvas, key: String, value: Int, x: Float, color: Int):
+    g.text(tr(key), x, 9.0, 15.0, MIST)
+    g.text(f"{value}", x, 27.0, 26.0, color)
+
+fn terrain(g: Canvas, b: Battle, map: Texture, sheet: SpriteSheet, t: Float):
+    g.sprite(map, 0.0, 74.0, 998.0, 646.0)
+    var shade = 0x503A37B8
+    var soil = 0xD7AC70FF
+    if b.level == 1:
+        soil = 0xE6A371FF
+        shade = 0x50273FDB
+    elif b.level == 2:
+        soil = 0x93B6D3FF
+        shade = 0x1F3E68D8
+    for i in 1..b.path.len():
+        let u = b.path[i - 1]
+        let v = b.path[i]
+        g.line(u.x, u.y + 3.0, v.x, v.y + 3.0, shade, 49.0)
+        g.circle(u.x, u.y + 3.0, 24.5, shade)
+    for i in 1..b.path.len():
+        let u = b.path[i - 1]
+        let v = b.path[i]
+        g.line(u.x, u.y, v.x, v.y, soil, 42.0)
+        g.circle(u.x, u.y, 21.0, soil)
+    for i in 1..b.path.len():
+        let p = b.path[i - 1]
+        let q = b.path[i]
+        let x = (q.x - p.x) / 58.0
+        let y = (q.y - p.y) / 58.0
+        g.ellipse(p.x - 7.0, p.y - 9.0, 5.5, 2.6, 0x3F2D4238)
+        g.ellipse(p.x + 7.0, p.y + 11.0, 3.5, 2.0, 0xFFEACC87)
+        g.ellipse(p.x + x * 19.0 + y * 13.0, p.y + y * 19.0 - x * 13.0, 3.4, 2.8, 0x35294C28)
+        g.line(p.x + x * 22.0 - 6.0 * y, p.y + 22.0 * y + 6.0 * x, p.x + x * 31.0, p.y + y * 31.0, 0x69472F4C, 3.0)
+        g.line(p.x + x * 22.0 + 6.0 * y, p.y + 22.0 * y - 6.0 * x, p.x + x * 31.0, p.y + y * 31.0, 0x69472F4C, 3.0)
+    let a = b.path[0]
+    let end = b.path[b.path.len() - 1]
+    g.ellipse(a.x - 16.0, a.y - 6.0, 17.0, 35.0, 0x491936FF)
+    g.ellipse(a.x - 16.0, a.y - 6.0, 17.0, 35.0 + 3.0 * sin(t * 6.0), EMBER, stroke: 4.0)
+    g.ellipse(end.x, end.y + 13.0, 43.0, 19.0, 0x0F1F39AC)
+    g.frame(sheet, 3, end.x - 52.0, end.y - 91.0, 104.0, 113.0)
+    g.circle(end.x, end.y - 70.0, 20.0 + 6.0 * sin(t * 4.0), 0x87FFFC44, blend: 1)
+
+fn pad_at(b: Battle) -> Int:
+    let p = input.mouse_pos()
+    for i in 0..b.pads.len():
+        let pad = b.pads[i]
+        if hypot(p.x - pad.x, p.y - pad.y) < 30.0 or (pad.kind >= 0 and hypot(p.x - pad.x, p.y - pad.y + 35.0) < 28.0):
+            return i
+    return -1
+
+fn draw_units(g: Canvas, b: Battle, sheet: SpriteSheet, r: Rules, t: Float):
+    let hovered = pad_at(b)
+    for j in 0..b.pads.len():
+        let pad = b.pads[j]
+        let x = pad.x
+        let y = pad.y
+        let chosen = b.selected == j or hovered == j
+        let kind = pad.kind
+        if chosen and not b.casting:
+            let stats = r.towers[max(0, kind)]
+            var radius = stats.radius
+            if kind < 0:
+                radius = r.towers[b.build * 5].radius
+            g.circle(x, y, radius, 0x57FFE236)
+            g.circle(x, y, radius, 0xB8FFEBCC, stroke: 2.0)
+        g.ellipse(x, y + 6.0, 31.0, 23.0, 0x08172D97)
+        if kind < 0:
+            g.ellipse(x, y, 28.0, 22.0, 0x152236D0)
+            g.ellipse(x, y, 27.0, 21.0, 0xFFE1A1FF, stroke: 2.0)
+            g.rect(x - 10.0, y - 2.0, 20.0, 4.0, PAPER)
+            g.rect(x - 2.0, y - 10.0, 4.0, 20.0, PAPER)
+            if chosen:
+                g.frame(sheet, b.build, x - 36.0, y - 56.0, 72.0, 76.0, opacity: 0.72)
+        else:
+            let rank = kind % 5
+            var size = 74.0
+            if rank > 0:
+                size = 82.0
+            if rank > 2:
+                size = 90.0
+            g.frame(sheet, kind / 5, x - size * 0.5, y + 17.0 - size - pad.blink * 30.0, size, size)
+            if pad.blink > 0.0:
+                g.circle(x, y - 36.0, 15.0, tint(kind / 5), opacity: 0.44, blend: 1)
+            diamond(g, x, y + 16.0, 4.5, GOLD)
+            if rank > 0:
+                diamond(g, x - 13.0, y + 16.0, 4.5, GOLD)
+            if rank > 2:
+                diamond(g, x + 13.0, y + 16.0, 4.5, GOLD)
+    for e in b.enemies:
+        if e.hp <= 0.0:
+            continue
+        let s = r.foes[e.kind].scale
+        let y = e.y + 9.0 + 2.5 * sin(13.0 * t + e.x * 0.08)
+        g.ellipse(e.x, e.y + 4.0, s * 0.35, s * 0.11, 0x08122596)
+        var dye = 0xFFFFFFFF
+        if e.slow > 0.0:
+            dye = 0x61CFFFFF
+        if e.rage:
+            dye = 0xFF926CFF
+        g.frame(sheet, e.kind + 4, e.x - s * 0.5, y - s, s, s, tint: dye)
+        if e.flash > 0.0:
+            g.frame(sheet, e.kind + 4, e.x - s * 0.5, y - s, s, s, opacity: 0.60, blend: 1)
+        g.rect(e.x - 21.0, y - s - 5.0, 42.0, 6.0, INK)
+        g.rect(e.x - 20.0, y - s - 4.0, 40.0 * e.hp / e.cap, 4.0, EMBER)
+    for i in 0..b.shots.len():
+        let bolt = b.shots[i]
+        g.circle(bolt.x, bolt.y, 7.0, tint(bolt.tower / 5))
+        g.circle(bolt.x, bolt.y, 3.0, PAPER)
+    for i in 0..b.sparks.len():
+        let p = b.sparks[i]
+        let s = 2.0 + p.life * 8.0
+        g.rect(p.x, p.y, s, s, p.color, rotation: p.life * 7.0, opacity: min(1.0, p.life * 5.0))
+    if b.casting:
+        let cursor = input.mouse_pos()
+        g.circle(cursor.x, cursor.y, 125.0, 0xF242364F)
+        g.circle(cursor.x, cursor.y, 125.0, GOLD, stroke: 3.0)
+    if b.blast > 0.0:
+        g.line(b.bx + 100.0, -10.0, b.bx, b.by, 0xFFCC8DD7, b.blast * 70.0, blend: 1)
+        g.circle(b.bx, b.by, 135.0 - b.blast * 200.0, GOLD, stroke: 8.0, opacity: min(1.0, b.blast * 4.0))
+
+
+fn offer(g: Canvas, r: Rules, kind: Int, y: Float, name: String, balance: Int) -> Bool:
+    let stats = r.towers[kind]
+    let active = hit(1021.0, y, 235.0, 83.0)
+    var price = GOLD
+    if balance < stats.cost:
+        price = EMBER
+    panel(g, 1021.0, y, 235.0, 83.0)
+    if active:
+        g.round_rect(1021.0, y, 235.0, 83.0, 12.0, MINT, stroke: 2.0)
+    g.text(tr(stats.label), 1038.0, y + 10.0, 20.0, PAPER)
+    g.text(f"{stats.cost}", 1241.0, y + 10.0, 21.0, price, align: Align.Right)
+    g.text(name, 1038.0, y + 45.0, 17.0, MIST)
+    return active and input.mouse_pressed(Mouse.Left)
+
+fn shop(g: Canvas, mut b: Battle, r: Rules, sheet: SpriteSheet):
+    if b.selected < 0:
+        g.text(tr("build"), 1023.0, 97.0, 25.0, PAPER)
+        var y = 151.0
+        for i in 0..3:
+            let stats = r.towers[i * 5]
+            let hue = tint(i)
+            let hovered = hit(1020.0, y, 238.0, 94.0)
+            panel(g, 1020.0, y, 238.0, 94.0)
+            if i == b.build or hovered:
+                g.round_rect(1020.0, y, 238.0, 94.0, 12.0, hue, stroke: 2.5)
+                g.round_rect(1020.0, y, 238.0, 94.0, 12.0, hue, opacity: 0.10)
+            g.frame(sheet, i, 1028.0, y + 8.0, 71.0, 74.0)
+            g.text(tr(stats.label), 1105.0, y + 13.0, 21.0, PAPER)
+            g.text(f"{stats.cost}", 1244.0, y + 13.0, 20.0, GOLD, align: Align.Right)
+            g.text(tr(f"type{i}"), 1105.0, y + 50.0, 16.0, MIST)
+            if click(1020.0, y, 238.0, 94.0) or input.pressed(Key.Digit1 + i):
+                b.build = i
+                b.casting = false
+                sfx.click(volume: 0.18)
+            y = y + 111.0
+    else:
+        let id = b.selected
+        let kind = b.pads[id].kind
+        let family = kind / 5
+        let rank = kind % 5
+        g.text(tr("upgrade"), 1023.0, 95.0, 22.0, PAPER)
+        g.frame(sheet, family, 1025.0, 134.0, 74.0, 77.0)
+        g.text(tr(r.towers[kind].label), 1112.0, 157.0, 22.0, tint(family))
+        if rank == 0:
+            let label1 = family * 2
+            if offer(g, r, kind + 1, 220.0, tr(f"path{label1}"), b.gold):
+                buy(b, r, id, kind + 1)
+            if offer(g, r, kind + 2, 317.0, tr(f"path{label1 + 1}"), b.gold):
+                buy(b, r, id, kind + 2)
+        elif rank <= 2:
+            let branch = family * 2 + rank - 1
+            if offer(g, r, kind + 2, 220.0, tr(f"path{branch}"), b.gold):
+                buy(b, r, id, kind + 2)
+        else:
+            center(g, tr("max"), 1138.0, 244.0, 26.0, GOLD)
+        let refund = b.pads[id].value * 7 / 10
+        let sell = tr("sell")
+        if button(g, f"{sell} +{refund}", 1021.0, 415.0, 118.0, 48.0, false):
+            b.pads[id].kind = -1
+            b.pads[id].value = 0
+            b.gold = b.gold + refund
+            b.selected = -1
+        if button(g, tr("close"), 1148.0, 415.0, 108.0, 48.0, false):
+            b.selected = -1
+
+fn commands(g: Canvas, mut b: Battle, r: Rules, sheet: SpriteSheet) -> Bool:
+    g.rect(998.0, 0.0, 282.0, 720.0, 0x101A30FF)
+    g.rect(998.0, 0.0, 2.0, 720.0, 0xFFDB8B70)
+    g.rect(0.0, 0.0, 1280.0, 74.0, 0x101A30FF)
+    g.rect(0.0, 72.0, 1280.0, 2.0, 0xFFDB8B70)
+    g.frame(sheet, 3, 22.0, 4.0, 61.0, 64.0)
+    g.text(level_name(b.level), 95.0, 19.0, 27.0, PAPER)
+    let stage = r.stages[b.level]
+    g.text(tr("wave"), 328.0, 9.0, 15.0, MIST)
+    g.text(f"{b.wave + 1} / {stage.waves}", 328.0, 27.0, 26.0, PAPER)
+    label(g, "hp", b.life, 477.0, EMBER)
+    label(g, "gold", b.gold, 604.0, GOLD)
+    label(g, "kill", b.kills, 731.0, MINT)
+    label(g, "score", b.score, 854.0, PAPER)
+    if button(g, f"{b.speed}x", 1021.0, 13.0, 83.0, 45.0, false) or input.pressed(Key.F):
+        b.speed = 3 - b.speed
+    let pause = button(g, tr("pause"), 1118.0, 13.0, 138.0, 45.0, false)
+    shop(g, b, r, sheet)
+    if b.boss >= 0 and b.enemies[b.boss].hp > 0.0:
+        let king = b.enemies[b.boss]
+        var boss = tr(f"boss{b.level}")
+        if king.rage:
+            boss = boss + "   /   " + tr("rage")
+        panel(g, 302.0, 86.0, 400.0, 49.0)
+        center(g, boss, 502.0, 89.0, 18.0, PAPER)
+        g.rect(320.0, 119.0, 364.0, 6.0, INK)
+        g.rect(320.0, 119.0, 364.0 * king.hp / king.cap, 6.0, EMBER)
+    g.line(1021.0, 488.0, 1256.0, 488.0, 0x65809A80, 1.0)
+    if button(g, tr("meteor") + "    Q", 1021.0, 511.0, 235.0, 56.0, b.casting) or input.pressed(Key.Q):
+        if b.running and b.charge <= 0.0:
+            b.casting = not b.casting
+            b.selected = -1
+    g.rect(1023.0, 580.0, 231.0, 4.0, 0x45435AFF)
+    g.rect(1023.0, 580.0, 231.0 * (1.0 - b.charge / stage.recharge), 4.0, EMBER)
+    var hint = tr("ready")
+    if b.running:
+        hint = tr("hint")
+        if b.casting:
+            hint = tr("aim")
+    if b.alert > 0.0:
+        hint = tr("poor")
+    g.round_rect(99.0, 638.0, 801.0, 51.0, 10.0, 0x101A30E0)
+    center(g, hint, 500.0, 651.0, 19.0, PAPER)
+    if not b.running:
+        var send = tr("go")
+        if b.wave == 0:
+            send = tr("start")
+        if wave_plan(b, r).hasBoss:
+            send = tr("boss") + "   /   " + send
+        if button(g, send, 1021.0, 609.0, 235.0, 72.0, true) or input.pressed(Key.Space):
+            wave_start(b, r)
+    else:
+        let plan = wave_plan(b, r)
+        center(g, tr("defend"), 1139.0, 609.0, 22.0, MINT)
+        center(g, f"{b.spawned} / {plan.count}", 1139.0, 649.0, 22.0, PAPER)
+        if input.pressed(Key.Space):
+            return true
+    if click(0.0, 74.0, 998.0, 646.0):
+        if b.casting:
+            meteor(b, r, input.mouse_pos().x, input.mouse_pos().y)
+        else:
+            let id = pad_at(b)
+            if id >= 0 and b.pads[id].kind < 0:
+                let choice = b.build * 5
+                buy(b, r, id, choice)
+            else:
+                b.selected = id
+    if input.pressed(Key.Escape):
+        if b.casting or b.selected >= 0:
+            b.casting = false
+            b.selected = -1
+        else:
+            return true
+    return pause
+
+
+fn apply_volume(volume: Int):
+    let levels = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+    audio.master_volume = levels[max(0, min(10, volume))]
+
+fn preferences(g: Canvas, p: Profile) -> Int:
+    panel(g, 320.0, 94.0, 640.0, 532.0)
+    center(g, tr("settings"), 640.0, 129.0, 39.0, GOLD)
+    g.text(tr("sound"), 380.0, 231.0, 23.0, PAPER)
+    g.text(tr("lang"), 380.0, 318.0, 23.0, PAPER)
+    g.text(tr("shake"), 380.0, 404.0, 23.0, PAPER)
+    center(g, f"{p.volume * 10}%", 742.0, 228.0, 26.0, PAPER)
+    if button(g, "-", 582.0, 217.0, 70.0, 52.0, false):
+        return 1
+    if button(g, "+", 832.0, 217.0, 70.0, 52.0, false):
+        return 2
+    if button(g, "中文  /  English", 582.0, 305.0, 320.0, 52.0, false):
+        return 3
+    var option = tr("off")
+    if p.shake == 1:
+        option = tr("on")
+    if button(g, option, 582.0, 392.0, 320.0, 52.0, false):
+        return 4
+    if button(g, tr("back"), 470.0, 517.0, 340.0, 60.0, true) or input.pressed(Key.Escape):
+        return 5
+    return 0
+
+fn leaderboard(g: Canvas, p: Profile) -> Bool:
+    panel(g, 320.0, 94.0, 640.0, 532.0)
+    center(g, tr("scores"), 640.0, 133.0, 38.0, GOLD)
+    let rows = [p.first, p.second, p.third]
+    var y = 225.0
+    for i in 0..3:
+        let color = tint(i)
+        g.round_rect(390.0, y, 500.0, 63.0, 7.0, 0x223450FF)
+        diamond(g, 421.0, y + 31.0, 7.0, color)
+        g.text(f"0{i + 1}", 453.0, y + 14.0, 26.0, color)
+        g.text(f"{rows[i]}", 855.0, y + 12.0, 28.0, PAPER, align: Align.Right)
+        y = y + 77.0
+    if p.first == 0:
+        center(g, tr("empty"), 640.0, 464.0, 17.0, MIST)
+    return button(g, tr("back"), 470.0, 519.0, 340.0, 60.0, true) or input.pressed(Key.Escape)
+
+fn end_menu(g: Canvas, b: Battle, rules: Rules) -> Int:
+    panel(g, 336.0, 103.0, 608.0, 520.0)
+    var headline = tr("pauseinfo")
+    var sub = level_name(b.level)
+    var action = tr("resume")
+    var color = GOLD
+    if b.result == 1:
+        headline = tr("win")
+        let coin = tr("coins")
+        sub = f"{coin}   +{rules.stages[b.level].reward}"
+        action = tr("next")
+        if b.level == 2:
+            sub = tr("won")
+            action = tr("scores")
+        color = MINT
+    elif b.result == -1:
+        headline = tr("lose")
+        sub = tr("lost")
+        action = tr("restart")
+        color = EMBER
+    center(g, headline, 640.0, 156.0, 45.0, color)
+    center(g, sub, 640.0, 240.0, 20.0, PAPER)
+    let rank = tr("score")
+    center(g, f"{rank}   {b.score}", 640.0, 290.0, 24.0, GOLD)
+    if button(g, action, 442.0, 359.0, 396.0, 57.0, true) or input.pressed(Key.Space) or input.pressed(Key.Enter):
+        return 1
+    if b.result < 0:
+        if button(g, tr("pick"), 442.0, 435.0, 396.0, 57.0, false):
+            return 4
+    elif button(g, tr("restart"), 442.0, 435.0, 396.0, 57.0, false):
+        return 2
+    if button(g, tr("home"), 442.0, 511.0, 396.0, 57.0, false):
+        return 3
+    if input.pressed(Key.Escape):
+        if b.result == 0:
+            return 1
+        return 3
+    return 0
+
+@cfg(not(arch = "wasm32"))
+fn test_mode() -> String:
+    return env_or("VELO_DEFENDER_TEST", "")
+
+@cfg(arch = "wasm32")
+fn test_mode() -> String:
+    return ""
+
+@cfg(not(arch = "wasm32"))
+fn mark() -> UInt:
+    return clock.monotonic_ns()
+
+@cfg(arch = "wasm32")
+fn mark() -> UInt:
+    return 0
+
+@cfg(not(arch = "wasm32"))
+fn measurement(frame: Int, start: UInt, drawn: UInt, previous: UInt, b: Battle):
+    let ns = clock.monotonic_ns() - start
+    let work = drawn - start
+    let gap = start - previous
+    print(f"timing {frame} {ns} {b.shots.len()} {b.sparks.len()} {work} {gap}")
+
+@cfg(arch = "wasm32")
+fn measurement(frame: Int, start: UInt, drawn: UInt, previous: UInt, b: Battle):
+    return
+
+# Reuse the actual projectile, particle, hit and draw loops under dense fire.
+fn dense(mut b: Battle, r: Rules):
+    if b.enemies.len() == 0:
+        let data = wave_plan(b, r)
+        for i in 0..b.path.len():
+            send_enemy(b, r, data)
+            b.enemies[i].x = b.path[i].x
+            b.enemies[i].y = b.path[i].y
+            b.enemies[i].hp = 9999999.0
+            b.enemies[i].cap = 9999999.0
+        for i in 0..b.pads.len():
+            b.pads[i].kind = i % 3 * 5
+    let dt = 1.0 / 60.0
+    particles(b.sparks, dt)
+    projectiles(b, r, dt)
+    while b.shots.len() < 256:
+        let i = b.shots.len()
+        let p = b.pads[i % b.pads.len()]
+        b.shots.push(Bolt(p.x, p.y - 35.0, i % b.path.len(), i % 3 * 5))
+    while b.sparks.len() < 1024:
+        let i = b.sparks.len() % b.path.len()
+        let x = b.path[i].x
+        let y = b.path[i].y
+        burst(b, x, y, 16, tint(i % 3))
+
+@cfg(not(arch = "wasm32"))
+fn verify_campaign(mut b: Battle, r: Rules, loss: Bool):
+    if not b.running:
+        if loss:
+            wave_start(b, r)
+        else:
+            deploy(b, r)
+    for tick in 0..12:
+        if not loss and b.charge == 0.0 and b.boss >= 0:
+            let x = b.enemies[b.boss].x
+            let y = b.enemies[b.boss].y
+            meteor(b, r, x, y)
+        simulate(b, r, 0.04)
+        if not b.running:
+            break
+    if b.result != 0:
+        print(f"level {b.level} result {b.result} waves {b.wave + 1} life {b.life} score {b.score} kills {b.kills}")
+        if loss:
+            assert(b.result == -1)
+        else:
+            assert(b.result == 1 and b.wave + 1 == r.stages[b.level].waves)
+
+@cfg(arch = "wasm32")
+fn verify_campaign(mut b: Battle, r: Rules, loss: Bool):
+    return
+
+@cfg(not(arch = "wasm32"))
+fn check_save(p: Profile, rules: Rules):
+    var earned = 0
+    for stage in rules.stages:
+        earned = earned + stage.reward
+    assert(p.cleared == 3 and p.coins == earned)
+    assert(p.first >= p.second and p.second >= p.third and p.third > 0)
+    var edited = p
+    edited.language = 1
+    edited.volume = 3
+    assert(store_profile(edited))
+    let loaded = profile()
+    assert(loaded.language == 1 and loaded.volume == 3 and loaded.coins == earned)
+    print(f"save {p.cleared} {p.coins} {p.first} {p.second} {p.third}")
+
+@cfg(arch = "wasm32")
+fn check_save(p: Profile, rules: Rules):
+    return
+
+
+fn main():
+    let mode = test_mode()
+    let bench = mode == "bench" or mode == "paced"
+    let auto = mode == "campaign" or mode == "lose"
+    # Let display refresh drive presentation. A second, independent 60 Hz
+    # timer can miss the presentation window on high-refresh laptop panels.
+    let synced = mode != "bench" and not auto
+    let w = Window.open("Velo Defender V", width: 1280, height: 720, fps: 0, vsync: synced, resizable: true)
+    defer:
+        w.close()
+    let g = w.canvas()
+    let cam = Camera2D.new(640.0, 360.0)
+    let sky = Texture.load("assets/dusk.png")
+    let maps = [Texture.load("assets/moor.png"), Texture.load("assets/caldera.png"), Texture.load("assets/glacier.png")]
+    let sheet = SpriteSheet.grid("assets/units.png", 4, 2, Filter.Linear)
+    let r = read_rules()
+    var p = profile()
+    if mode == "verify":
+        check_save(p, r)
+        return
+    set_locale(p.language)
+    apply_volume(p.volume)
+    sfx.play_melody("D4:2 A4 F4 E4:2 R D4 | G4:2 A4 C5 A4:2 R:2 | F4 A4 D5:2 C5:2 A4:2 | G4:2 E4 F4 D4:3 R", bpm: 110, wave: Wave.Sine, repeat: true, volume: 0.095, fade_in: 1.2)
+    var page = 0
+    var b = start_level(r, 0, 0)
+    var frame = 0
+    var saved = true
+    var old_page = -1
+    var old_level = -1
+    var old_lang = -1
+    var old_wave = -1
+    if bench or auto:
+        page = 4
+    var previous = mark()
+    while w.next_frame():
+        var begin = previous
+        if bench:
+            begin = mark()
+        let t = time.elapsed()
+        let esc = input.pressed(Key.Escape)
+        frame = frame + 1
+        if old_page != page or old_lang != p.language or b.level != old_level or b.wave != old_wave:
+            var caption = tr("brand")
+            if page == 4:
+                caption = level_name(b.level) + f"  {b.wave + 1}"
+            elif page == 5:
+                caption = tr("pause")
+            elif page == 6:
+                caption = tr("win")
+                if b.result < 0:
+                    caption = tr("lose")
+            w.set_title("Velo Defender V   /   " + caption)
+            old_page = page
+            old_level = b.level
+            old_lang = p.language
+            old_wave = b.wave
+        if page < 4:
+            backdrop(g, sky, t)
+            if page != 0:
+                g.rect(0.0, 0.0, 1280.0, 720.0, 0x050B20B8)
+        if page == 0:
+            title(g, t)
+            if button(g, tr("play"), 86.0, 387.0, 342.0, 65.0, true) or input.pressed(Key.Enter) or input.pressed(Key.Space):
+                page = 1
+            if button(g, tr("settings"), 86.0, 467.0, 342.0, 58.0, false):
+                page = 2
+            if button(g, tr("scores"), 86.0, 538.0, 342.0, 58.0, false):
+                page = 3
+            if button(g, "中文  /  EN", 1065.0, 36.0, 171.0, 48.0, false) or input.pressed(Key.L):
+                p.language = 1 - p.language
+                set_locale(p.language)
+                saved = store_profile(p)
+            g.text("VELOPLAY    /    5.0", 87.0, 655.0, 16.0, MIST)
+        elif page == 1:
+            let pick = campaign(g, maps, sheet, p, r)
+            if esc or pick == 5:
+                page = 0
+            elif pick == 4 and p.coins >= 40 and p.supply < 3:
+                p.supply = p.supply + 1
+                p.coins = p.coins - 40
+                saved = store_profile(p)
+                sfx.powerup()
+            elif pick >= 0 and pick < 3:
+                b = start_level(r, pick, p.supply)
+                page = 4
+                sfx.click()
+        elif page == 2:
+            let action = preferences(g, p)
+            if action == 1:
+                p.volume = max(0, p.volume - 1)
+            elif action == 2:
+                p.volume = min(10, p.volume + 1)
+            elif action == 3:
+                p.language = 1 - p.language
+                set_locale(p.language)
+            elif action == 4:
+                p.shake = 1 - p.shake
+            elif action == 5:
+                page = 0
+            if action > 0:
+                apply_volume(p.volume)
+                saved = store_profile(p)
+        elif page == 3:
+            if leaderboard(g, p):
+                page = 0
+        else:
+            if page == 4:
+                if bench:
+                    dense(b, r)
+                elif auto:
+                    verify_campaign(b, r, mode == "lose")
+                else:
+                    let dt = min(0.05, time.dt())
+                    simulate(b, r, dt)
+                    if b.speed == 2 and b.result == 0:
+                        simulate(b, r, dt)
+                if b.tremor > 0.0 and p.shake == 1:
+                    cam.shake(b.tremor * 24.0, 0.08)
+            g.camera(cam)
+            terrain(g, b, maps[b.level], sheet, t)
+            draw_units(g, b, sheet, r, t)
+            g.reset_camera()
+            if page == 4:
+                if b.result != 0:
+                    p = reward(p, b, r)
+                    saved = store_profile(p)
+                    page = 6
+                elif commands(g, b, r, sheet):
+                    page = 5
+            else:
+                g.rect(0.0, 0.0, 1280.0, 720.0, 0x070F26A5)
+                let next = end_menu(g, b, r)
+                if next == 4:
+                    page = 1
+                elif next == 3:
+                    page = 0
+                elif next == 2 or (next == 1 and b.result == -1):
+                    b = start_level(r, b.level, p.supply)
+                    page = 4
+                elif next == 1:
+                    if b.result == 0:
+                        page = 4
+                    elif b.level == 2:
+                        page = 3
+                    else:
+                        b = start_level(r, b.level + 1, p.supply)
+                        page = 4
+        if not saved:
+            g.round_rect(230.0, 673.0, 820.0, 43.0, 8.0, INK)
+            center(g, tr("warn"), 640.0, 682.0, 19.0, EMBER)
+        var drawn = begin
+        if bench:
+            drawn = mark()
+        w.present()
+        if bench and frame > 120:
+            measurement(frame, begin, drawn, previous, b)
+            if frame >= 1320:
+                break
+        previous = begin
+        if auto and b.result != 0:
+            if b.level == 2 or mode == "lose":
+                break
+            b = start_level(r, b.level + 1, 0)
+            page = 4
+        if auto and frame >= 2400:
+            break

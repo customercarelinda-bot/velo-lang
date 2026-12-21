@@ -1,0 +1,16 @@
+fn main():
+    let scores: Map[str, f64] = Map.new()
+    scores.insert("velo", 1.5)
+    scores.insert("jit", 2.5)
+    scores.insert("velo", 3.5)
+    print(scores.len())
+    match scores.get("velo"):
+        case Some(score):
+            print(score)
+        case none:
+            print("unexpected")
+    match scores["aot"]:
+        case Some(score):
+            print(score)
+        case none:
+            print("missing")

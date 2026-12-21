@@ -1,0 +1,155 @@
+# No sound files. Run normally for the instrument, or set VELOPLAY_AUDIO_TEST=1
+# for a short automated pass through the same controls.
+from std.game import Window, Canvas, Key, Mouse, Color, Align, input, time
+from std.game.audio import audio, sfx, Synth, Voice, Wave
+from std.os import env_or
+from std.math import sin
+from std.test import assert
+
+fn trigger(key: Int):
+    match key:
+        case 1:
+            sfx.jump()
+        case 2:
+            sfx.coin()
+        case 3:
+            sfx.laser()
+        case 4:
+            sfx.explosion()
+        case 5:
+            sfx.hit()
+        case 6:
+            sfx.powerup()
+        case 7:
+            sfx.click()
+        case 8:
+            sfx.gameover()
+        case _:
+            Synth.square(freq: 440 -> 880, dur: 0.15).env(0.01, 0.14).play()
+
+fn backing(index: Int, previous: Voice) -> Voice:
+    if index == 1:
+        return sfx.play_melody("C4 E4 G4 C5 | B4:0.5 G4:0.5 E4 D4 R", bpm: 140, wave: Wave.Triangle, repeat: true, fade_in: 0.28, previous: previous)
+    return sfx.play_melody("6, 1 3 5 | 3:0.5 2:0.5 1 5, 0", bpm: 124, wave: Wave.Sine, repeat: true, fade_in: 0.28, previous: previous)
+
+fn pad(g: Canvas, x: Float, name: String, key: String, active: Bool):
+    var surface = Color.hex("#1D2B46")
+    var ink = Color.hex("#E4F1FA")
+    var accent = Color.hex("#68E2CF")
+    if active:
+        surface = Color.hex("#FFBF57")
+        ink = Color.hex("#141F33")
+        accent = ink
+    g.round_rect(x, 411.0, 102.0, 106.0, 14.0, surface)
+    g.text(key, x + 15.0, 423.0, 21.0, accent)
+    g.text(name, x + 15.0, 460.0, 26.0, ink)
+
+fn main():
+    test = env_or("VELOPLAY_AUDIO_TEST", "") == "1"
+    window = Window.open("VeloPlay  /  声音实验室", width: 1000, height: 620, fps: 60, resizable: false)
+    defer:
+        window.close()
+    g = window.canvas()
+    audio.master_volume = 0.48
+    audio.sfx_volume = 0.85
+    audio.music_volume = 0.44
+    audio.listener(500.0, 270.0, distance: 400.0)
+    var status = "音频输出"
+    if not audio.available():
+        status = "无设备 · 静音演练"
+    rate = audio.sample_rate()
+    if test:
+        println(f"{status} {rate} Hz {audio.error()}")
+    keys = [Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8]
+    labels = ["跳跃", "金币", "激光", "爆炸", "受击", "升级", "点击", "结束"]
+    var muted = false
+    var track = 0
+    var song = Voice(0)
+    var moving = Voice(0)
+    var x = 500.0
+    var y = 270.0
+    var lit = 0
+    var remaining = 0.0
+    var frame = 0
+    var peak = 0.0
+    var meter = 0.0
+    var fired = 0
+    while window.next_frame():
+        if input.pressed(Key.Escape):
+            break
+        if input.pressed(Key.M) or (test and (frame == 248 or frame == 263)):
+            muted = not muted
+            audio.mute(muted)
+        if input.pressed(Key.Space) or (test and (frame == 8 or frame == 127 or frame == 236)):
+            track = (track + 1) % 3
+            if track == 0:
+                song.stop(fade: 0.28)
+                song = Voice(0)
+            else:
+                song = backing(track, song)
+        remaining = remaining - time.dt()
+        for i in 0..8:
+            if input.pressed(keys[i]) or (test and frame == 18 + i * 23):
+                lit = i + 1
+                fired = fired + 1
+                trigger(lit)
+                remaining = 0.22
+        if input.pressed(Key.Digit9) or (test and frame == 210):
+            trigger(9)
+        drag = input.mouse_down(Mouse.Left) or (test and frame >= 56 and frame < 202)
+        if drag:
+            mouse = input.mouse_pos()
+            x = max(80.0, min(920.0, mouse.x))
+            y = max(198.0, min(342.0, mouse.y))
+            if test:
+                x = 500.0 + 399.0 * sin(time.elapsed() * 3.0)
+                y = 270.0
+            if not moving.playing():
+                moving = Synth.triangle(330, dur: 4.0).adsr(0.035, 0.15, 0.68, 0.08).lowpass(2000.0).play_at(x, y)
+            moving.position(x, y)
+        elif moving.id > 0:
+            moving.stop(fade: 0.08)
+            moving = Voice(0)
+        level = audio.peak()
+        peak = max(peak, level)
+        meter = max(level, meter * 0.90)
+        g.clear_color(Color.hex("#0B1325"))
+        mint = Color.hex("#60E5D5")
+        soft = Color.hex("#A2B4D0")
+        amber = Color.hex("#FFC05A")
+        g.text("VELOPLAY    /    03     +     SYNTH", 47.0, 28.0, 17.0, mint)
+        g.text("声音实验室", 45.0, 52.0, 48.0)
+        g.text(f"{status}     {rate} Hz", 952.0, 35.0, 19.0, soft, align: Align.Right)
+        var song_name = "伴奏关闭"
+        if track == 1:
+            song_name = "A   /   三角波"
+        if track == 2:
+            song_name = "B   /   正弦波"
+        if muted:
+            song_name = "已静音"
+        g.text(song_name, 952.0, 70.0, 25.0, amber, align: Align.Right)
+        g.round_rect(46.0, 135.0, 907.0, 249.0, 18.0, Color.hex("#101F37"))
+        g.text("按住鼠标左键拖动声源", 72.0, 150.0, 19.0, soft)
+        g.text("L", 69.0, 254.0, 24.0, mint)
+        g.text("R", 915.0, 254.0, 24.0, mint)
+        g.line(500.0, 192.0, 500.0, 349.0, Color.hex("#415776"))
+        var bar = 108.0
+        while bar < 900.0:
+            wave = 0.6 + 0.4 * sin(bar * 0.053 + time.elapsed() * 12.0)
+            h = 3.0 + min(64.0, meter * 300.0) * wave
+            g.rect(bar, 270.0 - h, 5.0, h * 2.0, mint, opacity: 0.68)
+            bar = bar + 11.0
+        g.circle(x, y, 17.0 + meter * 60.0, amber, stroke: 2.0)
+        g.circle(x, y, 8.0, amber)
+        var px = 46.0
+        for i in 0..8:
+            pad(g, px, labels[i], f"0{i + 1}", remaining > 0.0 and lit == i + 1)
+            px = px + 115.0
+        g.text("1–8   音效      /      9   滑音      /      空格   切换伴奏      /      M   静音", 48.0, 549.0, 20.0, soft)
+        g.text("ESC   退出", 950.0, 549.0, 20.0, soft, align: Align.Right)
+        window.present()
+        frame = frame + 1
+        if test and frame == 280:
+            assert(fired == 8 and peak > 0.0 and track == 0)
+            println(f"audio demo ok  presets={fired}  peak={peak}")
+            break

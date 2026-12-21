@@ -1,0 +1,58 @@
+import std.zip as zip
+import std.fs as fs
+from std.test import assert, assert_eq
+
+@test
+fn archive_roundtrip():
+    try:
+        root = fs.make_temp_dir()?
+        source = fs.join(root, "data")
+        data = fs.join(source, "level")
+        empty = fs.join(source, "empty")
+        archive = fs.join(root, "data.zip")
+        dest = fs.join(root, "output")
+        extracted = fs.join(dest, "level")
+        defer:
+            fs.remove_file(fs.join(data, "关卡.txt"))
+            fs.remove_file(fs.join(data, "audio.bin"))
+            fs.remove_dir(data)
+            fs.remove_dir(empty)
+            fs.remove_dir(source)
+            fs.remove_file(archive)
+            fs.remove_file(fs.join(extracted, "关卡.txt"))
+            fs.remove_file(fs.join(extracted, "audio.bin"))
+            fs.remove_dir(extracted)
+            fs.remove_dir(fs.join(dest, "empty"))
+            fs.remove_dir(dest)
+            fs.remove_dir(root)
+        fs.create_dir_all(data)?
+        fs.create_dir_all(empty)?
+        fs.write_text(fs.join(data, "关卡.txt"), "VeloPlay 第一关\n")?
+        fs.write_bytes(fs.join(data, "audio.bin"), [0, 255, 128, 1])?
+        zip.compress(source, archive)?
+        assert_eq(zip.read_entry(archive, "level/关卡.txt")?, "VeloPlay 第一关\n")
+        bytes = zip.read_bytes(archive, "level/audio.bin")?
+        assert_eq(bytes.len(), 4)
+        assert_eq(bytes[1], 255)
+        match zip.read_entry(archive, "level/audio.bin"):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+        match zip.read_entry(archive, "missing"):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+        zip.extract(archive, dest)?
+        assert(fs.is_dir(fs.join(dest, "empty")))
+        assert_eq(fs.read_text(fs.join(extracted, "关卡.txt"))?, "VeloPlay 第一关\n")
+        raw = fs.read_bytes(fs.join(extracted, "audio.bin"))?
+        assert_eq(raw[2], 128)
+    catch message:
+        print(message)
+        assert(false)
+
+fn main():
+    archive_roundtrip()
+    print("std.zip ok")

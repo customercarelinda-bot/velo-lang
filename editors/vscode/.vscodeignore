@@ -1,0 +1,17 @@
+.gitignore
+.vscodeignore
+.npmrc
+.vscode/**
+scripts/**
+src/**
+test/**
+tsconfig.json
+**/*.map
+**/*.ts
+**/*.vsix
+node_modules/**/test/**
+node_modules/**/tests/**
+node_modules/**/.github/**
+node_modules/**/tsconfig*.json
+node_modules/**/CHANGELOG*
+node_modules/**/README*

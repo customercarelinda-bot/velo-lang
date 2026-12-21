@@ -1,0 +1,18 @@
+# Headless only. Keep real frame processing, bypass the window pacing delay.
+from std.game import Window
+from std.test import assert
+
+fn main():
+    let window = Window.open("ARC soak", 320, 200, fps: 1_000_000_000, vsync: false)
+    var frames = 0
+    while frames < 100_000 and window.next_frame():
+        let canvas = window.canvas()
+        canvas.clear(0.1, 0.2, 0.3)
+        canvas.circle(100.0, 80.0, 10.0, 0xFFAA33FF)
+        let tags = ["idle", "moving", "hit"]
+        window.set_title(tags[frames % 3])
+        window.present()
+        frames = frames + 1
+    window.close()
+    assert(frames == 100_000)
+    println(frames)

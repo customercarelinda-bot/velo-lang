@@ -1,0 +1,67 @@
+### Program arguments exclude the executable and any compiler switches.
+@extern("velo_std_cli_args")
+pub fn args() -> Vec[String]
+
+@extern("velo_std_cli_prefix")
+fn prefix(token: String) -> Int
+
+@extern("velo_std_cli_equals")
+fn equals(token: String) -> Int
+
+pub class Arguments:
+    keys: Map[String, Bool]
+    values: Map[String, String]
+    pub positionals: Vec[String]
+
+impl Arguments:
+    pub fn has(ref self, name: String) -> Bool:
+        match self.keys.get(name):
+            case Some(found):
+                return found
+            case none:
+                return false
+
+    pub fn get(ref self, name: String) -> Option[String]:
+        return self.values.get(name)
+
+    pub fn value_or(ref self, name: String, fallback: String) -> String:
+        match self.get(name):
+            case Some(value):
+                return value
+            case none:
+                return fallback
+
+### Accept --key=value, --key value, -k value, flags and a literal tail after --.
+### A bare option consumes a non-option that follows it. Use -- to separate flags and positionals.
+pub fn parse(tokens: Vec[String]) -> Arguments:
+    let keys: Map[String, Bool] = Map.new()
+    let values: Map[String, String] = Map.new()
+    let rest: Vec[String] = Vec.new()
+    var positionals = false
+    var i = 0
+    while i < tokens.len():
+        let token = tokens[i]
+        i = i + 1
+        let start = prefix(token)
+        if positionals:
+            rest.push(token)
+        elif token == "--":
+            positionals = true
+        elif start == 0:
+            rest.push(token)
+        else:
+            let split = equals(token)
+            if split >= start:
+                let key = token[start:split]
+                keys.insert(key, true)
+                values.insert(key, token[split + 1:])
+            else:
+                let key = token[start:]
+                keys.insert(key, true)
+                if i < tokens.len() and tokens[i] != "--" and prefix(tokens[i]) == 0:
+                    values.insert(key, tokens[i])
+                    i = i + 1
+    return Arguments(keys, values, rest)
+
+pub fn parse_args() -> Arguments:
+    return parse(args())

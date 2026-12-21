@@ -1,0 +1,18 @@
+pub enum ErrorKind:
+    InvalidInput
+    InvalidEncoding
+    Io
+
+pub class Error:
+    pub category: ErrorKind
+    pub detail: String
+
+impl Error:
+    pub fn __str__(self) -> String:
+        return self.detail
+
+pub fn kind(ref error: Error) -> ErrorKind:
+    return error.category
+
+pub fn message(ref error: Error) -> String:
+    return error.detail

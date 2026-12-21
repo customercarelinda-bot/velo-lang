@@ -1,0 +1,12 @@
+# 斐波那契数列 · 从两个相邻的数开始
+fn fibonacci(n: Int) -> Int:
+    var a = 0
+    var b = 1
+    for i in 0..n:
+        a, b = b, a + b
+    return a
+
+# 输出前 10 项
+for i in 0..10:
+    value = fibonacci(i)
+    println(f"F({i}) = {value}")

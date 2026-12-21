@@ -1,0 +1,10 @@
+from cli_demo import welcome
+from std.test import assert_eq
+
+@test
+fn custom_name():
+    assert_eq(welcome("Ada"), "Hello, Ada!")
+
+@test
+fn unicode_name():
+    assert_eq(welcome("世界"), "Hello, 世界!")

@@ -1,0 +1,189 @@
+### Native HTTP(S) client, JSON routes and WebSocket text connections.
+import std.json as codec
+from std.json import Json, ToJson
+
+@extern("velo_std_web_request")
+fn request(url: String, post: Bool, body: String) -> Vec[String]
+@extern("velo_std_web_try_request")
+fn try_request(url: String, post: Bool, body: String) -> Result[Vec[String], String]
+@extern("velo_std_http_status")
+fn status_code(value: String) -> Int
+@extern("velo_std_web_json")
+fn parse_json(body: String) -> Json
+
+pub struct Response:
+    pub status: Int
+    body: String
+
+impl Response:
+    pub fn text(ref self) -> String:
+        return self.body
+
+    pub fn json(ref self) -> Json:
+        return parse_json(self.body)
+
+    pub fn try_json(ref self) -> Result[Json, String]:
+        return codec.parse(self.body)
+
+fn response(parts: Vec[String]) -> Response:
+    return Response(status_code(parts[0]), parts[1])
+
+### HTTP errors such as 404 are regular responses with a status.
+pub fn get(url: String) -> Response:
+    return response(request(url, false, ""))
+
+pub fn try_get(url: String) -> Result[Response, String]:
+    let parts = try_request(url, false, "")?
+    return Ok(response(parts))
+
+pub fn post[T](url: String, json: T) -> Response where T: ToJson:
+    return response(request(url, true, codec.dumps(json)))
+
+pub fn try_post[T](url: String, json: T) -> Result[Response, String] where T: ToJson:
+    let parts = try_request(url, true, codec.dumps(json))?
+    return Ok(response(parts))
+
+@extern("velo_std_web_download")
+fn start_download(url: String, path: String) -> Result[Download, String]
+@extern("velo_std_web_total")
+fn total_bytes(job: Download) -> Int
+@extern("velo_std_web_advance")
+fn advance(job: Download) -> Result[Int, String]
+
+### Progress receives downloaded bytes and total bytes (-1 if unknown).
+pub fn download(url: String, save_path: String, on_progress: fn(Int, Int) -> Unit) -> Result[Int, String]:
+    let job = start_download(url, save_path)?
+    let total = total_bytes(job)
+    var written = 0
+    loop:
+        let n = advance(job)?
+        if n == 0:
+            if written == 0:
+                on_progress(0, total)
+            return Ok(written)
+        written = n
+        on_progress(n, total)
+
+@extern("velo_std_web_bind")
+fn bind_server(host: String, port: Int) -> Result[HttpListener, String]
+@extern("velo_std_web_port")
+fn bound_port(socket: HttpListener) -> Int
+@extern("velo_std_web_next")
+fn accept(socket: HttpListener) -> Result[Exchange, String]
+@extern("velo_std_web_error")
+fn input_error(req: Exchange) -> Int
+@extern("velo_std_web_method")
+fn method_name(req: Exchange) -> String
+@extern("velo_std_web_path")
+fn request_path(req: Exchange) -> String
+@extern("velo_std_web_body")
+fn request_body(req: Exchange) -> String
+@extern("velo_std_web_reply")
+fn reply(req: Exchange, status: Int, body: String) -> Result[Unit, String]
+@extern("velo_std_ws_requested")
+fn is_upgrade(req: Exchange) -> Bool
+@extern("velo_std_ws_upgrade")
+fn upgrade(req: Exchange) -> Result[WebSocket, String]
+@extern("velo_std_ws_connect")
+fn ws_connect(url: String) -> Result[WebSocket, String]
+@extern("velo_std_ws_send")
+fn ws_send(ws: WebSocket, text: String) -> Result[Unit, String]
+@extern("velo_std_ws_recv")
+fn ws_receive(ws: WebSocket) -> Result[String, String]
+@extern("velo_std_ws_close")
+fn ws_close(ws: WebSocket) -> Result[Unit, String]
+
+impl WebSocket:
+    pub fn connect(url: String) -> Result[Self, String]:
+        return ws_connect(url)
+
+    pub fn send(ref self, text: String) -> Result[Unit, String]:
+        return ws_send(self, text)
+
+    pub fn recv(ref self) -> Result[String, String]:
+        return ws_receive(self)
+
+    pub fn close(ref self) -> Result[Unit, String]:
+        return ws_close(self)
+
+impl HttpListener:
+    pub fn port(ref self) -> Int:
+        return bound_port(self)
+
+pub struct Request:
+    pub method: String
+    pub path: String
+    pub body: String
+
+impl Request:
+    pub fn json(ref self) -> Json:
+        return parse_json(self.body)
+
+    pub fn try_json(ref self) -> Result[Json, String]:
+        return codec.parse(self.body)
+
+pub fn json[T](value: T) -> Json where T: ToJson:
+    return value.to_json()
+
+struct Route:
+    method: String
+    path: String
+    handler: fn(Request) -> Json
+
+struct UpgradeRoute:
+    path: String
+    handler: fn(WebSocket) -> Unit
+
+pub struct HttpServer:
+    routes: Vec[Route]
+    sockets: Vec[UpgradeRoute]
+
+impl HttpServer:
+    pub fn new() -> Self:
+        let routes: Vec[Route] = Vec.new()
+        let sockets: Vec[UpgradeRoute] = Vec.new()
+        return HttpServer(routes, sockets)
+
+    pub fn get(ref var self, path: String, handler: fn(Request) -> Json):
+        self.routes.push(Route("GET", path, handler))
+
+    pub fn post(ref var self, path: String, handler: fn(Request) -> Json):
+        self.routes.push(Route("POST", path, handler))
+
+    pub fn websocket(ref var self, path: String, handler: fn(WebSocket) -> Unit):
+        self.sockets.push(UpgradeRoute(path, handler))
+
+    ### Bind port 0 to ask the OS for an available port.
+    pub fn bind(ref self, port: Int, host: String = "127.0.0.1") -> Result[HttpListener, String]:
+        return bind_server(host, port)
+
+    pub fn serve_once(ref self, socket: HttpListener) -> Result[Int, String]:
+        let exchange = accept(socket)?
+        let error = input_error(exchange)
+        if error != 0:
+            reply(exchange, error, "{\"error\":\"invalid body\"}")?
+            return Ok(error)
+        let path = request_path(exchange)
+        if is_upgrade(exchange):
+            for route in self.sockets:
+                if route.path == path:
+                    let ws = upgrade(exchange)?
+                    let serve = route.handler
+                    serve(ws)
+                    return Ok(101)
+        else:
+            let verb = method_name(exchange)
+            for route in self.routes:
+                if route.path == path and route.method == verb:
+                    let handle = route.handler
+                    let result = handle(Request(verb, path, request_body(exchange)))
+                    reply(exchange, 200, codec.stringify(result))?
+                    return Ok(200)
+        reply(exchange, 404, "{\"error\":\"not found\"}")?
+        return Ok(404)
+
+    ### Serve sequentially on this thread. The default binding is loopback only.
+    pub fn listen(ref self, port: Int, host: String = "127.0.0.1") -> Result[Unit, String]:
+        let socket = self.bind(port, host)?
+        loop:
+            self.serve_once(socket)?

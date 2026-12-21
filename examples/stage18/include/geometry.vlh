@@ -1,0 +1,5 @@
+### A point in the plane.
+struct Point
+
+### Squared distance from the origin.
+fn norm_squared(p: Point) -> Int

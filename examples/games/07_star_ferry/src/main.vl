@@ -1,0 +1,97 @@
+# Star Ferry. Catch the golden signals as they sweep across the bay.
+from std.game import Window, Canvas, Texture, Filter, Align, Key, Mouse, Vec2, input, time
+from std.game.audio import Sound
+import std.game.i18n
+from std.os import env_or
+from std.test import assert
+
+@cfg(not(arch = "wasm32"))
+fn smoke() -> Bool:
+    return env_or("VELOPLAY_BUNDLE_TEST", "") == "1"
+
+@cfg(arch = "wasm32")
+fn smoke() -> Bool:
+    return false
+
+fn signal(g: Canvas, x: Float, y: Float, t: Float):
+    g.circle(x, y, 34.0, 0xFFC43225)
+    g.circle(x, y, 25.0, 0xFFF3BFA0, stroke: 1.5)
+    g.rect(x - 12.0, y - 12.0, 24.0, 24.0, 0xFFD54EFF, rotation: t, anchor: Vec2(0.5, 0.5))
+    g.circle(x, y, 6.0, 0xFFFCE1FF)
+
+fn main():
+    w = Window.open("Star Ferry   /   暮光航线", width: 960, height: 540, fps: 60, resizable: true)
+    defer:
+        w.close()
+    g = w.canvas()
+    i18n.load("assets/locales/zh.csv")
+    var english = false
+    sky = Texture.load("assets/twilight.png", Filter.Pixel)
+    ship = Texture.load("assets/skiff.png", Filter.Pixel)
+    pulse = Sound.load("assets/pulse.wav")
+    test = smoke()
+    var y = 260.0
+    var x = 610.0
+    var target = 225.0
+    var boost = 0.0
+    var score = 0
+    var frame = 0
+    while w.next_frame() and not input.pressed(Key.Escape):
+        dt = time.dt()
+        frame = frame + 1
+        let tap = input.mouse_pressed(Mouse.Left)
+        let on_help = input.mouse_pos().y >= 467.0
+        if input.pressed(Key.L) or (tap and on_help) or (test and (frame == 10 or frame == 30)):
+            if english:
+                if i18n.load("assets/locales/zh.csv"):
+                    english = false
+            else:
+                if i18n.load("assets/locales/en.csv"):
+                    english = true
+            w.set_title(i18n.tr("title"))
+        if test and frame == 10:
+            assert(i18n.tr("beacon") == "Beacons")
+        boost = boost - dt
+        y = y + (input.wasd().y + input.arrows().y) * 300.0 * dt
+        if (tap or input.mouse_down(Mouse.Left)) and not on_help:
+            y = input.mouse_pos().y
+        if y < 90.0:
+            y = 90.0
+        if y > 439.0:
+            y = 439.0
+        if input.pressed(Key.Space) or (tap and not on_help) or (test and frame == 4):
+            boost = 0.45
+            pulse.play(volume: 0.45)
+        x = x - dt * 183.0
+        var radius = 38.0
+        if boost > 0.0:
+            radius = 104.0 - boost * 110.0
+        dx, dy = x - 211.0, y - target
+        if dx * dx + dy * dy < radius * radius:
+            score = score + 1
+            pulse.play(pitch: 1.25)
+            x = -50.0
+        if x < -40.0:
+            x = 988.0
+            target = target + 123.0
+            if target > 424.0:
+                target = target - 300.0
+        g.sprite(sky, 0.0, 0.0, 960.0, 540.0)
+        g.round_rect(35.0, 22.0, 195.0, 42.0, 12.0, 0x101534DC)
+        g.text("STAR  FERRY", 54.0, 30.0, 20.0, 0xFFF4D4FF)
+        g.circle(205.0, 43.0, 5.0, 0x71EAD2FF)
+        let label = i18n.tr("beacon")
+        g.text(f"{label}   {score}", 921.0, 29.0, 22.0, 0xFFFFECFF, align: Align.Right)
+        signal(g, x, target, time.elapsed() * 1.8)
+        g.line(68.0, y + 3.0, 194.0, y + 3.0, 0x74E9F888, 3.0)
+        g.line(112.0, y + 9.0, 193.0, y + 9.0, 0xFFEBB5CC, 2.0)
+        if boost > 0.0:
+            g.circle(211.0, y, radius, 0x84FFEEFF, stroke: 3.0)
+        g.sprite(ship, 160.0, y - 19.5, 102.0, 39.0)
+        g.round_rect(265.0, 467.0, 430.0, 45.0, 18.0, 0x10132AE0)
+        g.text(i18n.tr("help"), 480.0, 479.0, 16.0, 0xFFEDDBFF, align: Align.Center)
+        w.present()
+        if test and frame >= 50:
+            assert(sky.width() == 320.0 and ship.height() == 13.0)
+            assert(i18n.tr("beacon") == "信标")
+            break

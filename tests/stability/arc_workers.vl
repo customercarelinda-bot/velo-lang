@@ -1,0 +1,35 @@
+import std.async as jobs
+from std.sync import channel, mutex, Channel, Mutex
+from std.test import assert_eq, assert
+
+struct Message:
+    id: Int
+    label: String
+
+fn produce(out: Channel[Message], total: Mutex[Int], id: Int) -> String:
+    total.update(lambda (n: Int) => n + 1)
+    let label = "task " + "结果"
+    assert(out.send(Message(id, label)))
+    return label
+
+fn main():
+    let queue = channel[Message](3)
+    let total = mutex(0)
+    let n = 1024
+    var seen = range(n)
+    for i in range(n):
+        let id = i
+        # Detached tasks must drop their String results and captured owners.
+        jobs.spawn(lambda () => produce(queue, total, id))
+    for i in range(n):
+        match queue.recv():
+            case Some(msg):
+                assert_eq(msg.label, "task 结果")
+                assert_eq(seen[msg.id], msg.id)
+                seen[msg.id] = -1
+            case none:
+                assert(false)
+    queue.close()
+    assert_eq(total.get(), n)
+    assert_eq(sum(seen), -n)
+    println(total.get())

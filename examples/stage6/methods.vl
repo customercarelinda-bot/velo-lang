@@ -1,0 +1,28 @@
+struct Counter:
+    active: Bool
+    value: Int
+
+impl Counter:
+    fn make(start: Int) -> Self:
+        return Counter(true, start)
+
+    fn add(ref var self, n: Int):
+        if self.active:
+            self.value = self.value + n
+
+trait Read:
+    fn read(ref self) -> Int
+
+impl Read for Counter:
+    fn read(ref self) -> Int:
+        return self.value
+
+fn read[T](ref x: T) -> Int where T: Read:
+    return x.read()
+
+fn main():
+    var c = Counter.make(40)
+    let snapshot = c
+    c.add(2)
+    print(read(ref c))
+    print(snapshot.read())

@@ -1,0 +1,410 @@
+include <opt.vlh>
+
+### Scalar operations that neither read memory nor trap.
+fn opt_scalar(op: String) -> Bool:
+    return op == "add" or op == "sub" or op == "mul" or op == "neg" or op == "lt" or op == "le" or op == "ge" or op == "gt" or op == "eq" or op == "ne"
+
+fn opt_const(op: String, a: Int, b: Int) -> Int:
+    if op == "add":
+        return a + b
+    if op == "sub":
+        return a - b
+    if op == "neg":
+        return -a
+    if op == "mul":
+        return a * b
+    if op == "div":
+        return a / b
+    if op == "rem":
+        return a % b
+    if op == "eq" and a == b or op == "ne" and a != b:
+        return 1
+    if op == "le" and a <= b or op == "lt" and a < b:
+        return 1
+    if op == "ge" and a >= b or op == "gt" and a > b:
+        return 1
+    return 0
+
+fn opt_alias(aliases: Vec[Int], id: Int) -> Int:
+    var k = id
+    while aliases[k] != 0:
+        k = aliases[k]
+    return k
+
+fn opt_redirect(g: IrGraph, aliases: Vec[Int]):
+    for b in g.blocks:
+        var block = b
+        block.test = opt_alias(aliases, b.test)
+    for v in g.code:
+        var x = v
+        for i in 0..x.args.len():
+            x.args[i] = opt_alias(aliases, x.args[i])
+
+### Inline only small, unambiguous single-block leaf routines. Keep the
+### original ordering of argument evaluation and never copy effects.
+fn opt_leaf(g: IrGraph) -> Int:
+    if g.blocks.len() != 1 or g.code.len() > 16:
+        return -1
+    if g.blocks[0].term != "return" or g.blocks[0].test == 0:
+        return -1
+    var count = 0
+    for i in g.blocks[0].body:
+        let x = g.code[i]
+        if x.op == "param":
+            count = count + 1
+        elif x.op != "const" and not opt_scalar(x.op):
+            return -1
+    return count
+
+fn opt_inline(all: Vec[IrGraph], g: IrGraph):
+    var aliases = [0] * g.code.len()
+    for b in g.blocks:
+        var block = b
+        let original = b.body
+        block.body = ir_ints()
+        for id in original:
+            var x = g.code[id]
+            var selected = -1
+            if x.op == "call" and x.text != g.name:
+                for i in 0..all.len():
+                    if all[i].name == x.text:
+                        if selected != -1:
+                            selected = -1
+                            break
+                        selected = i
+            if selected < 0 or opt_leaf(all[selected]) != x.args.len():
+                block.body.push(id)
+                continue
+            let src = all[selected]
+            var ids = [0] * src.code.len()
+            var index = 0
+            for j in src.blocks[0].body:
+                let y = src.code[j]
+                if y.op == "param":
+                    ids[j] = x.args[index]
+                    index = index + 1
+                else:
+                    let args = ir_ints()
+                    for a in y.args:
+                        args.push(ids[a])
+                    ids[j] = ir_push(g, x.home, y.op, y.text, y.ty, y.immediate, args, x.site)
+                    aliases.push(0)
+            aliases[id] = ids[src.blocks[0].test]
+            x.live = false
+    opt_redirect(g, aliases)
+
+### SCCP lattice: 0 = undefined, 1 = exact integer, 2 = overdefined.
+### Incoming operands only participate once their CFG edge is executable.
+class OptFacts:
+    state: Vec[Int]
+    data: Vec[Int]
+    reach: Vec[Int]
+    left: Vec[Int]
+    right: Vec[Int]
+
+fn opt_edge(g: IrGraph, f: OptFacts, src: Int, dst: Int) -> Bool:
+    return g.blocks[src].yes == dst and f.left[src] != 0 or g.blocks[src].no == dst and f.right[src] != 0
+
+fn opt_meet(g: IrGraph, mut f: OptFacts, id: Int) -> Bool:
+    let x = g.code[id]
+    let old = f.state[id]
+    if old == 2:
+        return false
+    var state = 2
+    var value = x.immediate
+    if x.op == "const":
+        state = 1
+    elif x.op == "phi":
+        state = 0
+        for i in 0..x.args.len():
+            let arg = x.args[i]
+            if not opt_edge(g, f, x.incoming[i], x.home) or f.state[arg] == 0:
+                continue
+            if f.state[arg] == 2 or state == 1 and f.data[arg] != value:
+                state = 2
+                break
+            state = 1
+            value = f.data[arg]
+    elif opt_scalar(x.op) or x.op == "div" or x.op == "rem":
+        state = 1
+        for arg in x.args:
+            if f.state[arg] != 1:
+                state = f.state[arg]
+                break
+        if state == 1:
+            let a = f.data[x.args[0]]
+            let b = f.data[x.args[x.args.len() - 1]]
+            if (x.op == "div" or x.op == "rem") and b == 0:
+                state = 2
+            elif a < -1000000000 or a > 1000000000 or b < -1000000000 or b > 1000000000:
+                state = 2
+            else:
+                value = opt_const(x.op, a, b)
+    if state == 1 and old == 1 and value != f.data[id]:
+        state = 2
+    if state <= old:
+        return false
+    f.state[id] = state
+    f.data[id] = value
+    return true
+
+fn opt_enqueue(mut queue: Vec[Int], mut listed: Vec[Int], block: Int):
+    if listed[block] == 0:
+        listed[block] = 1
+        queue.push(block)
+
+fn opt_sccp(g: IrGraph):
+    let n = g.blocks.len()
+    let m = g.code.len()
+    var f = OptFacts([0] * m, [0] * m, [0] * n, [0] * n, [0] * n)
+    f.reach[0] = 1
+    f.state[0] = 2
+    # Schedule only newly reachable blocks and use sites of changed facts.
+    # A new predecessor also schedules an already live block to revisit phis.
+    let users: Vec[Vec[Int]] = Vec.new()
+    for v in 0..m:
+        users.push(ir_ints())
+    for block in 0..n:
+        let b = g.blocks[block]
+        for v in b.body:
+            for arg in g.code[v].args:
+                users[arg].push(block)
+        if b.test != 0:
+            users[b.test].push(block)
+    var listed = [0] * n
+    var queue = ir_ints()
+    opt_enqueue(queue, listed, 0)
+    while queue.len() > 0:
+        let i = queue[queue.len() - 1]
+        queue.pop()
+        listed[i] = 0
+        let b = g.blocks[i]
+        for id in b.body:
+            if opt_meet(g, f, id):
+                for user in users[id]:
+                    if f.reach[user] != 0:
+                        opt_enqueue(queue, listed, user)
+        let state = f.state[b.test]
+        if state == 0:
+            continue
+        let cond = f.data[b.test]
+        if b.yes >= 0 and f.left[i] == 0 and (state == 2 or cond != 0 or b.term == "jump"):
+            f.left[i] = 1
+            f.reach[b.yes] = 1
+            opt_enqueue(queue, listed, b.yes)
+        if b.no >= 0 and f.right[i] == 0 and (state == 2 or cond == 0):
+            f.right[i] = 1
+            f.reach[b.no] = 1
+            opt_enqueue(queue, listed, b.no)
+    var aliases = [0] * m
+    for i in 0..n:
+        var b = g.blocks[i]
+        if f.reach[i] == 0:
+            b.live = false
+            continue
+        for id in b.body:
+            var x = g.code[id]
+            if f.state[id] == 1:
+                x.op = "const"
+                x.text = ""
+                x.args = ir_ints()
+                x.incoming = ir_ints()
+                x.immediate = f.data[id]
+            elif x.op == "phi":
+                let pred = ir_ints()
+                let args = ir_ints()
+                var same = 0
+                for j in 0..x.args.len():
+                    if opt_edge(g, f, x.incoming[j], i):
+                        pred.push(x.incoming[j])
+                        let a = x.args[j]
+                        args.push(a)
+                        if a != id:
+                            if same == 0:
+                                same = a
+                            elif same != a:
+                                same = -1
+                x.incoming = pred
+                x.args = args
+                if same > 0 and opt_alias(aliases, same) != id:
+                    aliases[id] = same
+                    x.live = false
+    for i in 0..n:
+        var b = g.blocks[i]
+        if b.live and b.term == "branch" and f.state[b.test] == 1:
+            if f.data[b.test] == 0:
+                b.yes = b.no
+            b.test = 0
+            b.term = "jump"
+            b.no = -1
+    opt_redirect(g, aliases)
+
+fn opt_link(b: IrBlock, dst: Int) -> Bool:
+    return b.live and (b.yes == dst or b.no == dst)
+
+### Row i of the matrix is the intersection of all predecessor rows,
+### plus i itself. Unreachable blocks cannot dominate live instructions.
+fn opt_dom(g: IrGraph) -> Vec[Int]:
+    let n = g.blocks.len()
+    var dom = [1] * (n * n)
+    for k in 1..n:
+        dom[k] = 0
+    var changed = true
+    while changed:
+        changed = false
+        for i in 1..n:
+            if not g.blocks[i].live:
+                continue
+            for j in 0..n:
+                if not opt_link(g.blocks[j], i):
+                    continue
+                for k in 0..n:
+                    let pos = i * n + k
+                    if i != k and dom[pos] == 1 and dom[j*n+k] == 0:
+                        dom[pos] = 0
+                        changed = true
+    return dom
+
+fn opt_safe(x: IrValue) -> Bool:
+    if x.op == "const":
+        return true
+    return opt_scalar(x.op) and (x.ty == "Int" or x.ty == "Bool" or x.ty == "Float" or x.ty == "i64" or x.ty == "f64")
+
+### Hoist invariant, non-trapping scalars. Recover the natural loop from
+### dominated backedges instead of assuming the blocks are contiguous.
+fn opt_licm(g: IrGraph, dom: Vec[Int]):
+    let n = g.blocks.len()
+    for frame in g.loops:
+        let h = frame.header
+        let pre = frame.before
+        if not opt_link(g.blocks[pre], h):
+            continue
+        var inside = [0] * n
+        inside[h] = 1
+        let pending = ir_ints()
+        pending.push(h)
+        while pending.len() != 0:
+            let dst = pending[pending.len() - 1]
+            pending.pop()
+            for j in 0..n:
+                if inside[j] == 0 and dom[j*n+h] == 1 and opt_link(g.blocks[j], dst):
+                    inside[j] = 1
+                    pending.push(j)
+        var changed = true
+        while changed:
+            changed = false
+            for j in 0..n:
+                if inside[j] == 0:
+                    continue
+                var b = g.blocks[j]
+                let keep = ir_ints()
+                for id in b.body:
+                    var x = g.code[id]
+                    var safe = x.live and opt_safe(x)
+                    for arg in x.args:
+                        if arg == 0 or dom[pre*n+g.code[arg].home] == 0:
+                            safe = false
+                    if safe:
+                        x.home = pre
+                        g.blocks[pre].body.push(id)
+                        changed = true
+                    else:
+                        keep.push(id)
+                b.body = keep
+
+fn opt_gvn(g: IrGraph, dom: Vec[Int]):
+    let n = g.blocks.len()
+    var aliases = [0] * g.code.len()
+    let seen: Map[String, Vec[Int]] = Map.new()
+    for i in 0..n:
+        let b = g.blocks[i]
+        if not b.live:
+            continue
+        for id in b.body:
+            var x = g.code[id]
+            if not x.live or not opt_safe(x):
+                continue
+            var key = f"{x.op}:{x.ty}:{x.immediate}"
+            for a in x.args:
+                let v = opt_alias(aliases, a)
+                key = key + f":{v}"
+            match seen.get(key):
+                case Some(ids):
+                    for candidate in ids:
+                        if dom[i*n+g.code[candidate].home] == 1:
+                            aliases[id] = candidate
+                            x.live = false
+                            break
+                    if x.live:
+                        ids.push(id)
+                case none:
+                    seen.insert(key, [id])
+    opt_redirect(g, aliases)
+
+fn opt_dce(g: IrGraph):
+    let work = ir_ints()
+    var used = [0] * g.code.len()
+    for b in g.blocks:
+        if b.live:
+            work.push(b.test)
+            for id in b.body:
+                let x = g.code[id]
+                if x.live and not opt_safe(x) and x.op != "phi" and x.op != "literal" and x.op != "global":
+                    work.push(id)
+    while work.len() > 0:
+        let id = work[work.len() - 1]
+        work.pop()
+        if id == 0 or used[id] != 0:
+            continue
+        used[id] = 1
+        for arg in g.code[id].args:
+            work.push(arg)
+    for i in 1..g.code.len():
+        var x = g.code[i]
+        x.live = used[i] == 1
+
+fn opt_verify(g: IrGraph, dom: Vec[Int]) -> Bool:
+    if not ir_verify(g):
+        return false
+    let n = g.blocks.len()
+    var defined = [0] * g.code.len()
+    for i in 0..n:
+        let b = g.blocks[i]
+        if not b.live:
+            continue
+        if b.yes >= 0 and not g.blocks[b.yes].live or b.no >= 0 and not g.blocks[b.no].live:
+            return false
+        for id in b.body:
+            let x = g.code[id]
+            if not x.live:
+                continue
+            for k in 0..x.args.len():
+                let a = x.args[k]
+                if a == 0:
+                    continue
+                var use_block = i
+                if x.op == "phi":
+                    use_block = x.incoming[k]
+                    if not opt_link(g.blocks[use_block], i):
+                        return false
+                elif g.code[a].home == i and defined[a] == 0:
+                    return false
+                if dom[use_block*n+g.code[a].home] == 0:
+                    return false
+            defined[id] = 1
+        if b.test > 0 and dom[i*n+g.code[b.test].home] == 0:
+            return false
+    return true
+
+fn optimize(graphs: Vec[IrGraph]) -> Int:
+    for g in graphs:
+        opt_inline(graphs, g)
+    for g in graphs:
+        opt_sccp(g)
+        let dom = opt_dom(g)
+        opt_licm(g, dom)
+        opt_gvn(g, dom)
+        opt_dce(g)
+        if not opt_verify(g, dom):
+            return g.position
+    return -1

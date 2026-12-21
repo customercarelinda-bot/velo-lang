@@ -1,0 +1,90 @@
+### Read a UTF-8 CSV. The header row names columns and is not a data row.
+@extern("velo_std_csv_read")
+pub fn read(path: String) -> std.csv.Table
+
+@extern("velo_std_csv_try_read")
+pub fn try_read(path: String) -> Result[std.csv.Table, String]
+
+### Write rectangular rows including their unique, nonempty column names.
+@extern("velo_std_csv_write")
+pub fn write(path: String, rows: Vec[Vec[String]])
+
+@extern("velo_std_csv_try_write")
+pub fn try_write(path: String, rows: Vec[Vec[String]]) -> Result[Unit, String]
+
+@extern("velo_std_table_len")
+fn table_len(data: std.csv.Table) -> Int
+
+@extern("velo_std_table_headers")
+fn table_headers(data: std.csv.Table) -> Vec[String]
+
+@extern("velo_std_table_column")
+fn table_column(data: std.csv.Table, column: String) -> Vec[String]
+
+@extern("velo_std_table_row_values")
+fn table_row(data: std.csv.Table, row: Int) -> Vec[String]
+
+@extern("velo_std_table_get")
+fn table_get(data: std.csv.Table, row: Int, column: String) -> String
+
+@extern("velo_std_table_try_get")
+fn table_try_get(data: std.csv.Table, row: Int, column: String) -> Result[String, String]
+
+@extern("velo_std_table_int_at")
+fn table_int(data: std.csv.Table, row: Int, column: String) -> Int
+
+@extern("velo_std_table_uint_at")
+fn table_uint(data: std.csv.Table, row: Int, column: String) -> UInt
+
+@extern("velo_std_table_float_at")
+fn table_float(data: std.csv.Table, row: Int, column: String) -> Float
+
+@extern("velo_std_table_bool_at")
+fn table_bool(data: std.csv.Table, row: Int, column: String) -> Bool
+
+### Immutable table shared by CSV readers and Excel worksheets.
+impl std.csv.Table:
+    pub fn len(ref self) -> Int:
+        return table_len(self)
+
+    pub fn headers(ref self) -> Vec[String]:
+        return table_headers(self)
+
+    pub fn column(ref self, name: String) -> Vec[String]:
+        return table_column(self, name)
+
+    ### Row zero is the first record after the header.
+    pub fn row(ref self, index: Int) -> Vec[String]:
+        return table_row(self, index)
+
+    pub fn get(ref self, row: Int, column: String) -> String:
+        return table_get(self, row, column)
+
+    pub fn try_get(ref self, row: Int, column: String) -> Result[String, String]:
+        return table_try_get(self, row, column)
+
+    pub fn int_at(ref self, row: Int, column: String) -> Int:
+        return table_int(self, row, column)
+
+    pub fn uint_at(ref self, row: Int, column: String) -> UInt:
+        return table_uint(self, row, column)
+
+    pub fn float_at(ref self, row: Int, column: String) -> Float:
+        return table_float(self, row, column)
+
+    ### Accept true/false in any ASCII case, or 1/0.
+    pub fn bool_at(ref self, row: Int, column: String) -> Bool:
+        return table_bool(self, row, column)
+
+@extern("velo_std_table_get")
+fn decode_row[T](table: std.csv.Table, index: Int) -> T
+
+### Match each struct field to its column by name, independent of column order.
+pub fn rows_as[T](table: std.csv.Table) -> Vec[T]:
+    let rows: Vec[T] = Vec.new()
+    for index in 0..table.len():
+        rows.push(decode_row[T](table, index))
+    return rows
+
+pub fn read_as[T](path: String) -> Vec[T]:
+    return rows_as[T](read(path))

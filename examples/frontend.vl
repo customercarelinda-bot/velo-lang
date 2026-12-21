@@ -1,0 +1,43 @@
+### 使用 velo check --ast 查看本模块的声明、模式与表达式。
+from std.text import byte_len as length
+
+pub const LIMIT: Int = 1_000_000
+type Catalog[T] = Map[String, Vec[T]]
+
+struct Sample[T]:
+    pub value: T
+
+enum Reading[T]:
+    Ready(T)
+    Pending
+
+trait Describe:
+    fn describe(ref self) -> String
+
+impl[T] Describe for Sample[T] where T: Display:
+    fn describe(ref self) -> String:
+        return f"sample = {self.value}"
+
+fn preview(values: Vec[Int]) -> String:
+    let first = values[:2]
+    let twice = lambda (n: Int) => n * 2
+    let label = f"{{preview}} {twice(first[0] + first[1])}"
+    return f"{label} ({length(ref label)} bytes)"
+
+async fn report(result: Reading[String]):
+    defer:
+        print("done")
+    match result:
+        case Reading.Ready(text) if length(ref text) > 0:
+            print(text)
+        case _:
+            print("empty")
+
+fn main():
+    let values = [
+        0xFF,
+        0b1010,
+        1_024
+    ]
+    let message = values |> preview
+    print(message)

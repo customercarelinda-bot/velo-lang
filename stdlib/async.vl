@@ -1,0 +1,15 @@
+### Submit a nullary function to the current program's worker pool.
+### Each program drains detached jobs before releasing its machine code.
+@extern("velo_std_spawn")
+pub fn spawn[T](job: fn() -> T) -> Task[T]
+
+### Join consumes the task handle and transfers its result to the caller.
+@extern("velo_std_join")
+pub fn join[T](task: Task[T]) -> T
+
+@extern("velo_std_sleep_ms")
+pub fn sleep_ms(ms: Int)
+
+impl[T] Task[T]:
+    pub fn join(self) -> T:
+        return join(self)

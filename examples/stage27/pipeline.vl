@@ -1,0 +1,6 @@
+nums = [4, -3, 8, 0, 1]
+nums |> filter(x => x > 0) |> sorted |> println
+factor = 2
+nums |> map(x => x * factor) |> sum |> println
+println(nums)
+println(reversed(nums))

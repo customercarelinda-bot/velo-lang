@@ -1,0 +1,55 @@
+from std.db import LocalDb
+import std.fs
+import std.json
+from std.test import assert, assert_eq
+
+@test
+fn database_transactions():
+    try:
+        let dir = fs.make_temp_dir()?
+        let path = fs.join(dir, "game.db")
+        let db = LocalDb.open(path)
+        db.put("settings", "locale", "中文")?
+        db.begin()?
+        db.put("players", "a", "{\"score\":8,\"team\":\"red\"}")?
+        let record = json.parse("{\"score\":12,\"team\":\"blue\"}")?
+        db.put_json("players", "b", record)?
+        db.put("players", "c", "{\"score\":9,\"team\":\"red\"}")?
+        let ranked = db.query("players", "score", ">=", 9)?
+        assert_eq(ranked.len(), 2)
+        assert_eq(ranked[0], "b")
+        assert_eq(ranked[1], "c")
+        db.commit()?
+        db.begin()?
+        let removed = db.delete("players", "b")?
+        assert(removed)
+        db.put("settings", "locale", "changed")?
+        let reduced = db.query("players", "score", ">=", 9)?
+        assert_eq(reduced.len(), 1)
+        db.rollback()?
+        db.close()?
+        let reopened = LocalDb.try_open(path)?
+        let team = reopened.query("players", "team", "==", "blue")?
+        assert_eq(team.len(), 1)
+        assert_eq(team[0], "b")
+        let locale = reopened.get("settings", "locale")?
+        match locale:
+            case Some(value):
+                assert_eq(value, "中文")
+            case none:
+                assert(false)
+        match reopened.query("players", "score", "invalid", 0):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+        reopened.close()?
+        fs.remove_file(path)?
+        fs.remove_dir(dir)?
+    catch reason:
+        print(reason)
+        assert(false)
+
+fn main():
+    database_transactions()
+    print("std.db ok")

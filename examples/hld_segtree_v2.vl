@@ -1,0 +1,46 @@
+from std.algo import HLD, SegTree
+from std.io import FastScanner, FastWriter
+from std.test import assert
+
+fn main():
+    sc = FastScanner.stdin()
+    out = FastWriter.stdout()
+    n, q, root, p = sc.next_i64(4)
+    assert(n > 0 and q >= 0 and p > 0)
+
+    # Keep updates in the centered residue range to limit intermediate sums.
+    fn residue(x: Int) -> Int:
+        r = x % p
+        if r < 0:
+            return r + p
+        return r
+
+    fn read_value() -> Int:
+        x = residue(sc.next_i64())
+        if x > p / 2:
+            return x - p
+        return x
+
+    weights = [read_value() for _ in 0..n]
+    let adj: Vec[Vec[Int]] = [[] for _ in 0..n]
+    for _ in 1..n:
+        a, b = sc.next_i64(2)
+        adj[a - 1].push(b - 1)
+        adj[b - 1].push(a - 1)
+    hld = HLD.new(adj, root - 1)
+    var tree = SegTree.new(hld.linearize(weights))
+
+    for _ in 0..q:
+        op, u = sc.next_i64(2)
+        if op == 1:
+            hld.path_add(tree, u - 1, sc.next_i64() - 1, read_value())
+        elif op == 2:
+            out.writeln_i64(residue(hld.path_sum(tree, u - 1, sc.next_i64() - 1)))
+        else:
+            l, r = hld.subtree(u - 1)
+            if op == 3:
+                tree.range_add(l, r, read_value())
+            else:
+                assert(op == 4)
+                out.writeln_i64(residue(tree.range_sum(l, r)))
+    out.flush()

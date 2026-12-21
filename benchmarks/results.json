@@ -1,0 +1,132 @@
+{
+  "started": "2026-12-16T14:14:37.3809281+08:00",
+  "compiler": "velo 0.1.0",
+  "executable": "dist/velo-0.1.0-x86_64-pc-windows-msvc/velo.exe",
+  "compiler_sha256": "8400DFC671C2AAC1356FA3196106DFF46C8F2E52FB7FBDB7FED5DBAEAD7DFE47",
+  "target": "x86_64-pc-windows-msvc",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "os": "Microsoft Windows 10.0.26300",
+  "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+  "logical_processors": 24,
+  "flags": "-O3",
+  "runs": 3,
+  "programs": {
+    "fib": {
+      "source": "benchmarks/fib.vl",
+      "source_sha256": "1EE6BD1BDDCD21858194738E31CD10D297902ECC24AA888F77F32F3B981367BC",
+      "bytes": 313344,
+      "build_ns": 735407000,
+      "samples": [
+        {
+          "round": 1,
+          "wall_ns": 35406973200,
+          "fib_ns": 35217948500,
+          "checksum": 267914296
+        },
+        {
+          "round": 2,
+          "wall_ns": 37534450000,
+          "fib_ns": 37518996600,
+          "checksum": 267914296
+        },
+        {
+          "round": 3,
+          "wall_ns": 35820062400,
+          "fib_ns": 35806729500,
+          "checksum": 267914296
+        }
+      ]
+    },
+    "sort": {
+      "source": "benchmarks/sort.vl",
+      "source_sha256": "556855EE0400089F699A0A12C7C4C8B1C9E03B1075FB1EC23AB739E2593A603D",
+      "bytes": 330240,
+      "build_ns": 313066300,
+      "samples": [
+        {
+          "round": 1,
+          "wall_ns": 2156215000,
+          "quick_ns": 722665700,
+          "merge_ns": 1239644400,
+          "checksum": 167009995200144485
+        },
+        {
+          "round": 2,
+          "wall_ns": 2451452200,
+          "quick_ns": 1035358700,
+          "merge_ns": 1294825300,
+          "checksum": 167009995200144485
+        },
+        {
+          "round": 3,
+          "wall_ns": 2274112200,
+          "quick_ns": 872495200,
+          "merge_ns": 1290586300,
+          "checksum": 167009995200144485
+        }
+      ]
+    },
+    "matrix": {
+      "source": "benchmarks/matrix.vl",
+      "source_sha256": "BA94E9C6EC5F47FC81D81902A263BA0F7339EB1561C232532EE3AAAB06CD6826",
+      "bytes": 330752,
+      "build_ns": 368013300,
+      "samples": [
+        {
+          "round": 1,
+          "wall_ns": 2238199400,
+          "matrix_ns": 2105948900,
+          "checksum": -88328936
+        },
+        {
+          "round": 2,
+          "wall_ns": 2581618400,
+          "matrix_ns": 2484238300,
+          "checksum": -88328936
+        },
+        {
+          "round": 3,
+          "wall_ns": 2245409000,
+          "matrix_ns": 2144328700,
+          "checksum": -88328936
+        }
+      ]
+    },
+    "hld": {
+      "source": "benchmarks/hld.vl",
+      "source_sha256": "E6DD84A8D5BAB3F34CAD4C318AFA78C314E86B484579444C296EB5B43B0D6369",
+      "bytes": 345600,
+      "build_ns": 356372700,
+      "samples": [
+        {
+          "round": 1,
+          "wall_ns": 1785664000,
+          "hld_build_ns": 77842400,
+          "hld_ns": 1606594600,
+          "checksum": 811002414,
+          "query_sum": 360492912330,
+          "final_sum": 1542813138
+        },
+        {
+          "round": 2,
+          "wall_ns": 1856355100,
+          "hld_build_ns": 49385100,
+          "hld_ns": 1769615100,
+          "checksum": 811002414,
+          "query_sum": 360492912330,
+          "final_sum": 1542813138
+        },
+        {
+          "round": 3,
+          "wall_ns": 1912340400,
+          "hld_build_ns": 96330400,
+          "hld_ns": 1783318600,
+          "checksum": 811002414,
+          "query_sum": 360492912330,
+          "final_sum": 1542813138
+        }
+      ]
+    }
+  },
+  "finished": "2026-12-16T14:16:47.5005001+08:00"
+}

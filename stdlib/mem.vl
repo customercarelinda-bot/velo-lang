@@ -1,0 +1,48 @@
+@extern("velo_std_arena_new")
+fn arena_new(chunk: Int, limit: Int) -> std.mem.Arena
+
+@extern("velo_std_arena_alloc")
+fn arena_alloc(handle: std.mem.Arena, count: Int) -> Int
+
+@extern("velo_std_arena_get")
+fn arena_get(handle: std.mem.Arena, index: Int) -> Int
+
+@extern("velo_std_arena_set")
+fn arena_set(handle: std.mem.Arena, index: Int, value: Int) -> Unit
+
+@extern("velo_std_arena_used")
+fn arena_used(handle: std.mem.Arena) -> Int
+
+@extern("velo_std_arena_reserved")
+fn arena_reserved(handle: std.mem.Arena) -> Int
+
+@extern("velo_std_arena_reset")
+fn arena_reset(handle: std.mem.Arena) -> Unit
+
+### A bulk allocator for graph and tree records. Sizes are measured in Int slots.
+impl std.mem.Arena:
+    pub fn new(chunk: Int = 8192, limit: Int = 134217728) -> Self:
+        return arena_new(chunk, limit)
+
+    ### Reserve consecutive zeroed slots and return the first zero-based index.
+    @inline(always)
+    pub fn alloc(ref self, count: Int = 1) -> Int:
+        return arena_alloc(self, count)
+
+    @inline(always)
+    pub fn get(ref self, index: Int) -> Int:
+        return arena_get(self, index)
+
+    @inline(always)
+    pub fn set(ref self, index: Int, value: Int) -> Unit:
+        arena_set(self, index, value)
+
+    pub fn used(ref self) -> Int:
+        return arena_used(self)
+
+    pub fn reserved(ref self) -> Int:
+        return arena_reserved(self)
+
+    ### Invalidate all indices and release all but one page.
+    pub fn reset(ref self) -> Unit:
+        arena_reset(self)

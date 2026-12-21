@@ -1,0 +1,7 @@
+@inline(never)
+fn reduce(n: Int, s: Int) -> Int:
+    if n == 0:
+        return s
+    return reduce(n - 1, (s * 17 + n) % 1000000007)
+
+println(reduce(input_int(), 0))

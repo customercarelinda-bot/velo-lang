@@ -1,0 +1,23 @@
+import std.iter as it
+
+fn words(label: String) -> Iterator[String]:
+    defer:
+        println("cleanup", label)
+    for i in 0..3:
+        yield f"{label}{i}"
+
+fn first_only():
+    var items = words("early")
+    println("created")
+    match it.next(ref var items):
+        case Some(word):
+            println(word)
+        case none:
+            println("missing")
+
+fn main():
+    unused = words("unused")
+    first_only()
+    for word in words("all"):
+        println(word)
+    println("done")

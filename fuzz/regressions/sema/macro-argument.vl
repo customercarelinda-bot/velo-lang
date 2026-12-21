@@ -1,0 +1,2 @@
+macro wide(x) = x + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
+let q = wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(wide!(1))))))))))))))))))))))))))))))))))))))))

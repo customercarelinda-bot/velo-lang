@@ -1,0 +1,165 @@
+# 星潮 / Star Tide. No asset files required. Set VELOPLAY_BENCH=1 to time 300 frames.
+from std.game import Window, Canvas, Vec2, Camera2D, Texture, RenderTarget, SpriteSheet, Animator, Color, Blend, Filter, Shader, Align, Key, input, time
+from std.math import sin, cos, floor, round
+from std.os import env_or
+from std.time import monotonic_ns
+from std.test import assert_eq
+
+# Draw four animation cells once, then reuse the texture for the whole session.
+fn ship_cell(g: Canvas, x: Float, plume: Float):
+    g.polygon([x + 75.0, 46.0, x + plume, 60.0, x + 75.0, 74.0], Color.hex("#20ADFF"))
+    g.polygon([x + 86.0, 53.0, x + plume + 14.0, 60.0, x + 86.0, 67.0], Color.hex("#DCFFFA"))
+    g.polygon([x + 65.0, 14.0, x + 145.0, 42.0, x + 111.0, 57.0], Color.hex("#FF7940"))
+    g.polygon([x + 65.0, 106.0, x + 145.0, 78.0, x + 111.0, 63.0], Color.hex("#F44D45"))
+    g.round_rect(x + 58.0, 40.0, 51.0, 40.0, 6.0, Color.hex("#1B3960"))
+    g.rect(x + 61.0, 47.0, 6.0, 26.0, Color.Cyan)
+    g.polygon([x + 76.0, 34.0, x + 160.0, 46.0, x + 197.0, 60.0, x + 160.0, 74.0, x + 76.0, 86.0, x + 94.0, 60.0], Color.hex("#EAFBFF"))
+    g.polygon([x + 94.0, 60.0, x + 197.0, 60.0, x + 160.0, 74.0, x + 76.0, 86.0], Color.hex("#75BBE4"))
+    g.polygon([x + 101.0, 58.0, x + 132.0, 46.0, x + 166.0, 58.0, x + 132.0, 70.0], Color.hex("#05224B"))
+    g.polygon([x + 119.0, 58.0, x + 132.0, 49.0, x + 157.0, 58.0], Color.hex("#20E8FF"))
+    g.line(x + 83.0, 33.0, x + 111.0, 38.0, Color.hex("#FFBD46"), 4.0)
+
+fn make_ship(g: Canvas) -> SpriteSheet:
+    atlas = RenderTarget.new(832, 120)
+    g.begin(atlas)
+    g.clear_color(Color.Transparent)
+    ship_cell(g, 0.0, 8.0)
+    ship_cell(g, 208.0, 28.0)
+    ship_cell(g, 416.0, 14.0)
+    ship_cell(g, 624.0, 35.0)
+    g.end()
+    return SpriteSheet.from_texture(atlas.texture(), 4, 1)
+
+# A procedural gas giant. UV is the texture coordinate of a white quad.
+fn planet_shader() -> Int:
+    return Shader.wgsl("""
+fn effect(uv: vec2f, color: vec4f, time: f32, amount: f32) -> vec4f {
+    let q = (uv-vec2f(0.64,0.46))*vec2f(8.0,5.2);
+    let p = vec2f(q.x*.946-q.y*.324,q.y*.946+q.x*.324);
+    let d = length(q);
+    let r = length(p*vec2f(1.,4.8));
+    var lit = vec3f(.05,.36,.95);
+    var alpha = .7*exp(-abs(d-1.)*12.);
+    if d < 1. {
+        let z = sqrt(1.-d*d);
+        let h = p.y + sin(p.x*5.+time*.15)*.013 + z*.09;
+        let stripe = sin(h*21.)*.08+sin(h*54.)*.035+sin(h*113.)*.02;
+        let light = max(0.,dot(vec3f(q,z),vec3f(-.69,-.65,.32)));
+        let base = mix(vec3f(.022,.09,.36),vec3f(.06,.79,.99),light);
+        lit = mix(vec3f(.002,.008,.047), base, clamp(.15+light+stripe,0.,1.));
+        lit += vec3f(.13,.7,1.) * pow(d,25.) * (.18+light);
+        alpha = 1.;
+    }
+    if (d>1. || p.y>0.) && r>1.29 && r<2.29 {
+        let band = smoothstep(1.29,1.35,r)*(1.-smoothstep(2.22,2.29,r));
+        let gap = select(1.,.12,r>1.76 && r<1.86);
+        let a = (.58+.14*sin(r*93.)+.12*sin(r*203.))*gap*band;
+        let ring = mix(vec3f(1.,.36,.09),vec3f(1.,.91,.60),smoothstep(1.3,2.2,r));
+        lit = mix(lit*alpha,ring,a)/max(.001,a+alpha*(1.-a));
+        alpha = a+alpha*(1.-a);
+    }
+    return vec4f(lit,alpha);
+}
+""")
+
+fn main():
+    bench = env_or("VELOPLAY_BENCH", "")
+    var count = 50000
+    if bench == "10000":
+        count = 10000
+    window = Window.open("VeloPlay  /  星潮", width: 1100, height: 680, fps: 0, vsync: false, resizable: false)
+    defer:
+        window.close()
+    g = window.canvas()
+    sheet = make_ship(g)
+    pixel = RenderTarget.new(1, 1)
+    g.begin(pixel)
+    g.clear_color(Color.White)
+    g.end()
+    star = pixel.texture(Filter.Pixel)
+    planet = planet_shader()
+    cam = Camera2D.new(550.0, 340.0)
+    anim = Animator.new()
+    anim.add("idle", [0, 1, 2, 3], fps: 10.0)
+    anim.add("boost", [2, 0, 2, 1], fps: 24.0)
+    var xy = [0.0] * (count * 2)
+    var seed = 39.0
+    for i in 0..count * 2:
+        seed = seed * 16807.0
+        seed = seed - floor(seed / 2147483647.0) * 2147483647.0
+        if i % 2 == 0:
+            xy[i] = seed * (1100.0 / 2147483647.0)
+        else:
+            xy[i] = seed * (680.0 / 2147483647.0)
+    var mode = 0
+    var hit = 0.0
+    var frames = 0
+    var start = monotonic_ns()
+    while window.next_frame():
+        if input.pressed(Key.Escape):
+            break
+        if input.pressed(Key.Tab):
+            mode = (mode + 1) % 4
+        if input.pressed(Key.Space) or (bench != "" and frames == 12):
+            hit = 0.25
+            cam.shake(intensity: 12.0, duration: 0.25)
+        dt = time.dt()
+        t = time.elapsed()
+        if hit > 0.0:
+            hit = hit - dt
+        if input.down(Key.W):
+            anim.play("boost")
+        else:
+            anim.play("idle")
+        anim.advance(dt)
+        cam.follow(Vec2(550.0 + 22.0 * sin(t), 340.0 + 18.0 * cos(t)), smooth: 8.0)
+        g.clear_color(Color.hex("#060F25"))
+        # Every star has its own position. Faster layers move across the screen first.
+        var speed = 16.0
+        for i in 0..count:
+            x = xy[2 * i] - speed * dt
+            if x < 0.0:
+                xy[2 * i] = x + 1100.0
+            else:
+                xy[2 * i] = x
+            speed = speed + 0.002
+        before = g.draw_calls()
+        g.sprites(star, xy, 1.6, 1.0, tint: Color.hex("#76CBFF"), opacity: 0.16, blend: Blend.Additive)
+        batches = g.draw_calls() - before
+        assert_eq(batches, 1)
+        g.camera(cam)
+        g.sprite(star, -50.0, -50.0, 1200.0, 780.0, shader: planet)
+        ship_x = 379.0 + 35.0 * sin(t * 0.87)
+        ship_y = 375.0 + 34.0 * cos(t * 1.5)
+        g.bezier([0.0, 466.0, 152.0, 431.0, 204.0, ship_y, ship_x - 58.0, ship_y], Color.hex("#58ECFF"), stroke: 2.0, opacity: 0.54)
+        g.frame(sheet, anim.frame(), ship_x, ship_y, anchor: Vec2(0.5, 0.5), rotation: -0.08 * sin(t * 1.5))
+        g.reset_camera()
+        g.rect(50.0, 45.0, 26.0, 4.0, Color.hex("#FFBC51"))
+        g.text("VELOPLAY     /     02", 88.0, 34.0, 18.0, Color.hex("#8FE8FF"))
+        g.text("星潮巡航", 46.0, 63.0, 64.0, shadow: Vec2(2.0, 4.0))
+        g.text(f"{count}  移动精灵     /     {batches}  批次", 50.0, 154.0, 21.0, Color.hex("#A7C7E4"))
+        g.text(f"{round(time.fps())}  FPS", 1052.0, 37.0, 32.0, Color.hex("#FFCA68"), align: Align.Right)
+        g.text("SPACE   震屏与闪白      /      TAB   切换滤镜      /      W   加速动画", 50.0, 608.0, 20.0, outline: 1.0)
+        var label = "原色"
+        if mode == 1:
+            g.post(Shader.Bloom, amount: 0.65)
+            label = "辉光"
+        elif mode == 2:
+            g.post(Shader.CRT)
+            label = "扫描线"
+        elif mode == 3:
+            g.post(Shader.Grayscale)
+            label = "灰度"
+        if hit > 0.0:
+            g.post(Shader.Flash, hit * 3.0)
+        g.text(label, 1052.0, 608.0, 21.0, Color.hex("#8FE8FF"), align: Align.Right)
+        calls = g.draw_calls()
+        window.present()
+        frames = frames + 1
+        if bench != "":
+            if frames == 60:
+                start = monotonic_ns()
+            if frames == 360:
+                ns = monotonic_ns() - start
+                println(f"sprites={count} batches={batches} total_draws={calls} frames=300 elapsed_ns={ns}")
+                break

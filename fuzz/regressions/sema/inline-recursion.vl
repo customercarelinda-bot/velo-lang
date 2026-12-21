@@ -1,0 +1,5 @@
+struct B[T]:
+    x: B[Vec[T]]
+    y: B[Vec[T]]
+fn f(b: B[Int]):
+    return

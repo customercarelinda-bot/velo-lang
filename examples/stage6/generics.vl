@@ -1,0 +1,17 @@
+struct Pair[T]:
+    first: T
+    second: T
+
+fn pair[T](values: Vec[T]) -> Pair[T]:
+    return Pair(values[0], values[1])
+
+fn main():
+    let numbers = Vec.new()
+    numbers.push(6)
+    numbers.push(7)
+    let p = pair(numbers)
+    print(p.first * p.second)
+    let names = ["Velo", "native"]
+    let q = pair(names)
+    print(q.second)
+    print(q.first)

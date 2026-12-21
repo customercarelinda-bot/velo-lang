@@ -1,0 +1,190 @@
+### Deterministic heavy-light decomposition and lazy range updates.
+from std.time import monotonic_ns
+from std.test import assert_eq
+
+const N: Int = 100_000
+const Q: Int = 100_000
+
+fn advance(seed: Int) -> Int:
+    return seed * 48_271 % 2_147_483_647
+
+fn filled(length: Int, value: Int) -> Vec[Int]:
+    let values: Vec[Int] = Vec.new()
+    var i = 0
+    while i < length:
+        values.push(value)
+        i = i + 1
+    return values
+
+class Chains:
+    parent: Vec[Int]
+    depth: Vec[Int]
+    size: Vec[Int]
+    top: Vec[Int]
+    pos: Vec[Int]
+
+### Vertices are 1-based. The generator numbers parents before children.
+fn decompose(parent: Vec[Int]) -> Chains:
+    var first = filled(N + 1, 0)
+    var sibling = filled(N + 1, 0)
+    var depth = filled(N + 1, 0)
+    var size = filled(N + 1, 1)
+    var heavy = filled(N + 1, 0)
+    size[0] = 0
+    var v = 2
+    while v <= N:
+        let p = parent[v]
+        sibling[v] = first[p]
+        first[p] = v
+        depth[v] = depth[p] + 1
+        v = v + 1
+
+    # Accumulate subtree sizes bottom-up, retaining the largest child.
+    v = N
+    while v > 1:
+        let p = parent[v]
+        size[p] = size[p] + size[v]
+        if size[v] > size[heavy[p]]:
+            heavy[p] = v
+        v = v - 1
+
+    # Each pending light edge starts a chain. The deepest light edges
+    # come off the stack first, preserving a contiguous subtree interval.
+    var top = filled(N + 1, 0)
+    var pos = filled(N + 1, 0)
+    var stack = filled(N + 1, 0)
+    var count = 1
+    var order = 0
+    stack[0] = 1
+    while count > 0:
+        count = count - 1
+        let head = stack[count]
+        v = head
+        while v != 0:
+            top[v] = head
+            order = order + 1
+            pos[v] = order
+            let next = heavy[v]
+            var child = first[v]
+            while child != 0:
+                if child != next:
+                    stack[count] = child
+                    count = count + 1
+                child = sibling[child]
+            v = next
+    assert_eq(order, N)
+    assert_eq(size[1], N)
+    return Chains(parent, depth, size, top, pos)
+
+class SegmentTree:
+    sums: Vec[Int]
+    lazy: Vec[Int]
+
+impl SegmentTree:
+    fn apply(ref var self, node: Int, length: Int, delta: Int):
+        self.sums[node] = self.sums[node] + length * delta
+        self.lazy[node] = self.lazy[node] + delta
+
+    ### Inclusive interval. A zero delta queries the sum, a positive one adds.
+    fn access(ref var self, node: Int, lo: Int, hi: Int, left: Int, right: Int, delta: Int) -> Int:
+        if left <= lo and hi <= right:
+            if delta == 0:
+                return self.sums[node]
+            self.apply(node, hi - lo + 1, delta)
+            return 0
+        let mid = (lo + hi) / 2
+        let child = node * 2
+        let pending = self.lazy[node]
+        if pending != 0:
+            self.apply(child, mid - lo + 1, pending)
+            self.apply(child + 1, hi - mid, pending)
+            self.lazy[node] = 0
+        var result = 0
+        if left <= mid:
+            result = self.access(child, lo, mid, left, right, delta)
+        if right > mid:
+            result = result + self.access(child + 1, mid + 1, hi, left, right, delta)
+        if delta != 0:
+            self.sums[node] = self.sums[child] + self.sums[child + 1]
+        return result
+
+    fn path(ref var self, ref tree: Chains, source: Int, target: Int, delta: Int) -> Int:
+        var u = source
+        var v = target
+        var result = 0
+        while tree.top[u] != tree.top[v]:
+            if tree.depth[tree.top[u]] < tree.depth[tree.top[v]]:
+                let tmp = u
+                u = v
+                v = tmp
+            let head = tree.top[u]
+            result = result + self.access(1, 1, N, tree.pos[head], tree.pos[u], delta)
+            u = tree.parent[head]
+        # Both ends now share a chain, with the LCA included exactly once.
+        let a = tree.pos[u]
+        let b = tree.pos[v]
+        if a <= b:
+            return result + self.access(1, 1, N, a, b, delta)
+        return result + self.access(1, 1, N, b, a, delta)
+
+fn main():
+    # Generate the recursive tree and the entire trace outside both timers.
+    var seed = 20_261_216
+    var parent = filled(N + 1, 0)
+    var i = 2
+    while i <= N:
+        seed = advance(seed)
+        parent[i] = 1 + seed % (i - 1)
+        i = i + 1
+    var starts = filled(Q, 0)
+    var ends = filled(Q, 0)
+    var deltas = filled(Q, 0)
+    i = 0
+    while i < Q:
+        seed = advance(seed)
+        if i % 4 < 2:
+            starts[i] = 1 + seed % N
+        else:
+            # Bias toward larger subtrees, exercising pending range tags.
+            starts[i] = 1 + seed % (N / 10)
+        seed = advance(seed)
+        ends[i] = 1 + seed % N
+        seed = advance(seed)
+        if i % 2 == 0:
+            deltas[i] = 1 + seed % 997
+        i = i + 1
+
+    let build_start = monotonic_ns()
+    let tree = decompose(parent)
+    var seg = SegmentTree(filled(4 * N + 4, 0), filled(4 * N + 4, 0))
+    let build_ns = monotonic_ns() - build_start
+
+    var checksum = 0
+    var query_sum = 0
+    let start = monotonic_ns()
+    i = 0
+    while i < Q:
+        let u = starts[i]
+        let delta = deltas[i]
+        var value = 0
+        if i % 4 < 2:
+            value = seg.path(ref tree, u, ends[i], delta)
+        else:
+            let left = tree.pos[u]
+            value = seg.access(1, 1, N, left, left + tree.size[u] - 1, delta)
+        if delta == 0:
+            checksum = (checksum * 1_000_003 + value) % 1_000_000_007
+            query_sum = query_sum + value
+        i = i + 1
+    let elapsed = monotonic_ns() - start
+
+    # Independent reference walks each path and enumerates subtree vertices.
+    let final_sum = seg.sums[1]
+    assert_eq(checksum, 811_002_414)
+    assert_eq(query_sum, 360_492_912_330)
+    assert_eq(final_sum, 1_542_813_138)
+    print(f"hld_build_ns={build_ns}")
+    print(f"hld_ns={elapsed}")
+    print(f"checksum={checksum}")
+    print(f"query_sum={query_sum}")
+    print(f"final_sum={final_sum}")

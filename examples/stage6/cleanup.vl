@@ -1,0 +1,31 @@
+struct State:
+    label: String
+
+fn set_label(ref var label: String, fresh: String):
+    label = fresh
+
+fn fail() -> Result[String, String]:
+    raise "stop"
+
+fn first(mut items: Vec[String]) -> Option[String]:
+    defer:
+        print("first done")
+    let value = items.pop()?
+    return Some(value)
+
+fn main():
+    var state = State("original")
+    defer:
+        print(state.label)
+    try:
+        defer:
+            print("leaving")
+        set_label(ref var state.label, fail()?)
+    catch reason:
+        print(reason)
+    var items: Vec[String] = Vec.new()
+    match first(items):
+        case Some(s):
+            print(s)
+        case none:
+            print("empty")

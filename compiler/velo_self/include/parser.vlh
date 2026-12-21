@@ -1,0 +1,16 @@
+include <ast.vlh>
+
+### Parse one token stream. Pass empty region-backed integer vectors.
+### Returns the root offset; the error vector holds offending token indices.
+@noarc
+fn parse(kinds: Vec[Int], mut nodes: Vec[Int], mut errors: Vec[Int]) -> Int
+
+### A translation unit is a primary source followed by included headers.
+### primary is the first header token index. Pass zero for a standalone header.
+@noarc
+fn parse_unit(kinds: Vec[Int], mut nodes: Vec[Int], mut errors: Vec[Int], primary: Int) -> Int
+
+### Validate spelling-sensitive attributes in addition to the numeric grammar.
+@cfg(not(feature = "freestanding"))
+@noarc
+fn parse_source(kinds: Vec[Int], words: Vec[String], mut nodes: Vec[Int], mut errors: Vec[Int], primary: Int) -> Int

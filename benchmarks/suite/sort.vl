@@ -1,0 +1,48 @@
+from std.io import FastScanner
+from std.test import assert
+
+# Two-way Hoare partitioning. Recurse only into the smaller side.
+fn quick(mut a: Vec[Int], first: Int, last: Int):
+    var lo = first
+    var hi = last
+    while hi - lo >= 16:
+        pivot = a[(lo + hi) / 2]
+        var i = lo
+        var j = hi
+        while i <= j:
+            while a[i] < pivot:
+                i = i + 1
+            while a[j] > pivot:
+                j = j - 1
+            if i <= j:
+                a[i], a[j] = a[j], a[i]
+                i = i + 1
+                j = j - 1
+        if j - lo < hi - i:
+            if lo < j:
+                quick(a, lo, j)
+            lo = i
+        else:
+            if i < hi:
+                quick(a, i, hi)
+            hi = j
+    for k in (lo + 1)..=hi:
+        value = a[k]
+        var pos = k
+        while pos > lo and a[pos - 1] > value:
+            a[pos] = a[pos - 1]
+            pos = pos - 1
+        a[pos] = value
+
+fn main():
+    sc = FastScanner.stdin()
+    n = sc.next_i64()
+    var data = sc.ints(n)
+    quick(data, 0, n - 1)
+    var checksum = 0
+    var previous = -1
+    for x in data:
+        assert(previous <= x)
+        previous = x
+        checksum = (checksum * 1_000_003 + x) % 1_000_000_007
+    print(checksum)

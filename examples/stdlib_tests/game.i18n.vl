@@ -1,0 +1,26 @@
+import std.game.i18n
+import std.fs
+from std.test import assert, assert_eq
+
+fn main():
+    try:
+        let dir = fs.make_temp_dir()?
+        let lang = fs.join(dir, "lang.csv")
+        defer:
+            fs.remove_file(lang)
+            fs.remove_dir(dir)
+        fs.write_text(lang, "key,value\nstart,起航\n")?
+        assert(i18n.load(lang))
+        assert_eq(i18n.tr("start"), "起航")
+        fs.write_text(lang, "key,value\nstart,\"Set sail, now!\"\n")?
+        assert(i18n.load(lang))
+        assert_eq(i18n.tr("start"), "Set sail, now!")
+        fs.write_text(lang, "key,value\nstart,\"unfinished")?
+        assert(not i18n.load(lang))
+        assert(i18n.last_error() != "")
+        assert_eq(i18n.tr("start"), "Set sail, now!")
+        assert_eq(i18n.tr("missing"), "missing")
+    catch message:
+        print(message)
+        assert(false)
+    print("std.game.i18n ok")

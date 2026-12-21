@@ -1,0 +1,2176 @@
+### Semantic analysis over the arena AST. Node offsets stay stable for all passes.
+include <lexer.vlh>
+include <parser.vlh>
+import std.str as s_text
+import std.fs as s_fs
+from std.io import FastScanner as SScanner
+
+class Semantic:
+    pub types: Vec[String]
+    pub errors: Vec[Int]
+    pub messages: Vec[String]
+    pub instances: Vec[String]
+    pub borrows: Vec[Int]
+    pub known: Vec[Int]
+    pub values: Vec[Int]
+    pub symbols: Vec[Int]
+    pub constants: Vec[String]
+    pub targets: Vec[String]
+    pub definitions: Map[String, Int]
+    pub substitutions: Map[String, Map[String, String]]
+
+class SContext:
+    words: Vec[String]
+    kinds: Vec[Int]
+    tree: Vec[Int]
+    out: Semantic
+    parent: Vec[Int]
+    scope: Vec[Int]
+    mutable: Vec[Int]
+    owner: Vec[String]
+    defs: Map[String, Int]
+    aliases: Map[String, String]
+    resolved: Map[String, String]
+    emitted: Map[String, Int]
+    module: String
+    sources: Map[String, SContext]
+    renames: Map[String, String]
+    qualified: Map[String, String]
+
+fn s_left(c: SContext, n: Int) -> Int:
+    return c.tree[n + 4]
+
+fn s_next(c: SContext, n: Int) -> Int:
+    return c.tree[n + 5]
+
+fn s_find(c: SContext, n: Int, kind: Int) -> Int:
+    var ch = s_left(c, n)
+    while ch != 0:
+        if c.tree[ch] == kind:
+            return ch
+        ch = s_next(c, ch)
+    return 0
+
+fn s_word(c: SContext, n: Int) -> String:
+    if n == 0 or c.tree[n + 3] >= c.words.len():
+        return ""
+    return c.words[c.tree[n + 3]]
+
+fn s_error(c: SContext, n: Int, message: String):
+    let pos = c.tree[n + 3]
+    for i in 0..c.out.errors.len():
+        if c.out.errors[i] == pos:
+            return
+    c.out.errors.push(pos)
+    c.out.messages.push(message)
+
+fn s_get(table: Map[String, Int], key: String) -> Int:
+    match table.get(key):
+        case Some(id):
+            return id
+        case none:
+            return 0
+
+fn s_lookup(table: Map[String, String], key: String) -> String:
+    match table.get(key):
+        case Some(value):
+            return value
+        case none:
+            return ""
+
+fn s_key(scope: Int, name: String) -> String:
+    if scope == 0:
+        return name
+    return f"{scope}:{name}"
+
+fn s_symbol(c: SContext, node: Int, name: String) -> Int:
+    var scope = c.scope[node]
+    while scope != 0:
+        let id = s_get(c.defs, s_key(scope, name))
+        if id != 0:
+            return id
+        scope = c.scope[scope]
+    return s_get(c.defs, name)
+
+fn s_conditional(c: SContext, n: Int) -> Bool:
+    var p = c.tree[n + 1]
+    let lower = p - 30
+    while p >= 0 and p > lower:
+        if c.words[p] == "cfg" and p > 0 and c.words[p - 1] == "@":
+            return true
+        if p < c.tree[n + 1] and c.words[p] == "const":
+            break
+        p = p - 1
+    return false
+
+fn s_declare(mut c: SContext, n: Int, name: String, mode: Int):
+    if name == "_" or name == "":
+        return
+    let key = s_key(c.scope[n], name)
+    let prev = s_get(c.defs, key)
+    if prev != 0 and prev != n and c.tree[n] == P_BIND and s_conditional(c, n) and s_conditional(c, prev):
+        return
+    if prev != 0 and prev != n and c.tree[n] != P_FN and c.tree[n] != P_STRUCT and c.tree[n] != P_CLASS and c.tree[n] != P_ENUM:
+        s_error(c, n, f"duplicate binding '{name}'")
+    if prev != 0 and s_left(c, prev) != 0 and (s_left(c, n) == 0 or (c.tree[n] == P_FN and s_find(c, n, P_BLOCK) == 0)):
+        return
+    c.defs.insert(key, n)
+    c.out.symbols[n] = n
+    c.mutable[n] = mode
+
+fn s_scalar(name: String) -> String:
+    if name == "i64" or name == "usize" or name == "isize" or name == "i8" or name == "i16" or name == "i32":
+        return "Int"
+    if name == "u64" or name == "u8" or name == "u16" or name == "u32":
+        return "UInt"
+    if name == "f32" or name == "f64":
+        return "Float"
+    if name == "char":
+        return "Char"
+    if name == "bool":
+        return "Bool"
+    if name == "str":
+        return "String"
+    if name == "void":
+        return "Unit"
+    if name == "FixedVec":
+        return "Array"
+    return name
+
+fn s_head(ty: String) -> String:
+    if ty.starts_with("("):
+        return "("
+    let cut = ty.find("[")
+    if cut < 0:
+        return ty
+    return ty[:cut]
+
+### Split only at the top level, including nested tuples and function types.
+fn s_parts(ty: String) -> Vec[String]:
+    let out: Vec[String] = Vec.new()
+    var begin = ty.find("[")
+    if ty.starts_with("("):
+        begin = 0
+    if begin < 0:
+        return out
+    let data = ty.bytes()
+    var depth = 0
+    var at = begin + 1
+    for i in begin + 1..data.len():
+        let b = data[i]
+        if b == 91 or b == 40:
+            depth = depth + 1
+        elif b == 93 or b == 41:
+            if depth == 0:
+                if at < i:
+                    out.push(ty[at:i].trim())
+                break
+            depth = depth - 1
+        elif b == 44 and depth == 0:
+            out.push(ty[at:i].trim())
+            at = i + 1
+    return out
+
+fn s_join(head: String, args: Vec[String]) -> String:
+    let items = s_text.join(args, ", ")
+    if head == "(":
+        return f"({items})"
+    if args.len() == 0:
+        return head
+    return f"{head}[{items}]"
+
+fn s_arg(ty: String, index: Int) -> String:
+    let parts = s_parts(ty)
+    if index < parts.len():
+        return parts[index]
+    return ""
+
+fn s_fresh(n: Int, index: Int) -> String:
+    return f"?{n}.{index}"
+
+fn s_concrete(ty: String) -> Bool:
+    return ty != "" and not ty.contains("?") and not ty.contains("[]")
+
+fn s_apply(ty: String, vars: Map[String, String], limit: Int) -> String:
+    if ty == "" or limit <= 0:
+        return ty
+    let sub = s_lookup(vars, ty)
+    if sub != "" and sub != ty:
+        return s_apply(sub, vars, limit - 1)
+    if ty.starts_with("fn("):
+        let cut = ty.rfind(" -> ")
+        if cut >= 0:
+            return ty[:cut + 4] + s_apply(ty[cut + 4:], vars, limit - 1)
+        return ty
+    if not ty.contains("[") and not ty.starts_with("("):
+        return ty
+    let parts = s_parts(ty)
+    let actual: Vec[String] = Vec.new()
+    for elem in parts:
+        actual.push(s_apply(elem, vars, limit - 1))
+    return s_join(s_head(ty), actual)
+
+fn s_solve(c: SContext, ty: String) -> String:
+    if not ty.contains("?"):
+        return ty
+    return s_apply(ty, c.resolved, 32)
+
+fn s_unify(c: SContext, a: String, b: String) -> Bool:
+    let x = s_solve(c, a)
+    let y = s_solve(c, b)
+    if x == y or x == "" or y == "":
+        return true
+    if x.starts_with("?") and not y.contains(x):
+        c.resolved.insert(x, y)
+        return true
+    if y.starts_with("?") and not x.contains(y):
+        c.resolved.insert(y, x)
+        return true
+    if s_head(x) != s_head(y):
+        return false
+    let left = s_parts(x)
+    let right = s_parts(y)
+    if left.len() != right.len():
+        return false
+    for i in 0..left.len():
+        if not s_unify(c, left[i], right[i]):
+            return false
+    return true
+
+fn s_generic(c: SContext, def: Int) -> Vec[String]:
+    let keys: Vec[String] = Vec.new()
+    var slot = s_left(c, def)
+    while slot != 0:
+        if c.tree[slot] == P_GENERIC:
+            keys.push(s_word(c, slot))
+        slot = s_next(c, slot)
+    return keys
+
+fn s_param_map(c: SContext, def: Int, ty: String) -> Map[String, String]:
+    let vars: Map[String, String] = Map.new()
+    let keys = s_generic(c, def)
+    let vals = s_parts(ty)
+    for i in 0..keys.len():
+        if i < vals.len():
+            vars.insert(keys[i], vals[i])
+    vars.insert("Self", ty)
+    return vars
+
+fn s_instance(c: SContext, name: String):
+    if s_concrete(name) and s_get(c.emitted, name) == 0:
+        c.out.instances.push(name)
+        c.emitted.insert(name, 1)
+
+fn s_decimal(input: String) -> Int:
+    let data = input.bytes()
+    var radix = 10
+    var start = 0
+    if input.starts_with("0x") or input.starts_with("0X"):
+        radix = 16
+        start = 2
+    if input.starts_with("0b") or input.starts_with("0B"):
+        radix = 2
+        start = 2
+    var value = 0
+    for i in start..data.len():
+        let ch = data[i]
+        if ch == 95:
+            continue
+        var digit = ch - 48
+        if ch >= 65:
+            digit = ch - 55
+        if ch >= 97:
+            digit = ch - 87
+        if digit < 0 or digit >= radix or value > (9223372036854775807 - digit) / radix:
+            return -1
+        value = value * radix + digit
+    return value
+
+fn s_type(c: SContext, n: Int, owner: String) -> String:
+    if n == 0:
+        return ""
+    var ty = ""
+    var start = c.tree[n + 1]
+    let finish = c.tree[n + 2]
+    if start < finish and c.words[start] == "ref":
+        start = start + 1
+        if start < finish and c.words[start] == "[":
+            start = start + 3
+        if start < finish and (c.words[start] == "mut" or c.words[start] == "var"):
+            start = start + 1
+    for i in start..finish:
+        let word = c.words[i]
+        if word == "Self" and owner != "":
+            ty = ty + owner
+        elif word == ",":
+            ty = ty + ", "
+        elif word == "->":
+            ty = ty + " -> "
+        elif word == "ref" or word == "mut" or word == "var":
+            ty = ty + word + " "
+        elif word == "std" and i + 3 < finish and c.words[i + 1] == ".":
+            continue
+        elif i >= start + 1 and c.words[i - 1] == "std" and word == ".":
+            continue
+        elif i >= start + 2 and c.words[i - 2] == "std":
+            continue
+        elif i >= start + 3 and c.words[i - 3] == "std" and word == ".":
+            continue
+        else:
+            let symbol = s_symbol(c, n, word)
+            if symbol > 0 and c.out.known[symbol] == 1:
+                let constant = c.out.values[symbol]
+                ty = ty + f"{constant}"
+            else:
+                let alias = s_lookup(c.aliases, word)
+                if alias == "":
+                    ty = ty + s_scalar(word)
+                else:
+                    ty = ty + alias
+    return ty
+
+fn s_borrow(c: SContext, ty: String) -> Int:
+    if ty == "" or ty == "Int" or ty == "Float" or ty == "Bool" or ty == "Char" or ty == "UInt" or ty == "Unit":
+        return 0
+    if ty == "String" or ty.starts_with("fn("):
+        return 0
+    let base = s_head(ty)
+    if c.tree[s_get(c.defs, base)] == P_ENUM:
+        return 0
+    return 1
+
+
+fn s_register(mut c: SContext, n: Int, scope: Int, owner: String):
+    let tag = c.tree[n]
+    c.scope[n] = scope
+    c.owner[n] = owner
+    let name = s_word(c, n)
+    var child_scope = scope
+    var enclosing = owner
+    if tag == P_STRUCT or tag == P_CLASS or tag == P_ENUM or tag == P_TRAIT or tag == P_ALIAS:
+        s_declare(c, n, name, 0)
+        enclosing = s_join(name, s_generic(c, n))
+        c.out.types[n] = enclosing
+        child_scope = n
+    elif tag == P_IMPL:
+        var target = s_left(c, n)
+        while target != 0:
+            if c.tree[target] == P_TYPE:
+                enclosing = s_type(c, target, "")
+            target = s_next(c, target)
+        c.out.types[n] = enclosing
+        child_scope = n
+    elif tag == P_FN or tag == P_MACRO:
+        if owner == "" or c.tree[c.parent[n]] == P_BLOCK:
+            s_declare(c, n, name, 0)
+        else:
+            c.defs.insert(s_head(owner) + "." + name, n)
+        child_scope = n
+    elif tag == P_GENERIC:
+        s_declare(c, n, name, 0)
+        if s_left(c, n) != 0:
+            c.out.types[n] = s_type(c, s_left(c, n), "")
+        else:
+            c.out.types[n] = name
+    elif tag == P_FIELD or tag == P_VARIANT:
+        c.defs.insert(s_head(owner) + "." + name, n)
+    elif tag == P_BIND and scope == 0:
+        s_declare(c, n, name, 0)
+    elif tag == P_BLOCK or tag == P_FOR or tag == P_CASE or tag == P_CATCH or tag == P_REGION or tag == P_LAMBDA or tag == P_COMPREHENSION:
+        child_scope = n
+    var ch = s_left(c, n)
+    while ch != 0:
+        c.parent[ch] = n
+        s_register(c, ch, child_scope, enclosing)
+        ch = s_next(c, ch)
+
+fn s_insert(c: SContext, key: String, value: String):
+    c.aliases.insert(key, value)
+
+fn s_signatures(mut c: SContext, n: Int):
+    let tag = c.tree[n]
+    let owner = c.owner[n]
+    if tag == P_FN or tag == P_PARAM or tag == P_FIELD or tag == P_ALIAS or tag == P_BIND:
+        var ty = s_type(c, s_find(c, n, P_TYPE), owner)
+        if tag == P_FN and ty == "":
+            ty = "Unit"
+        if tag == P_PARAM:
+            let name = s_word(c, n)
+            if name == "self":
+                ty = owner
+            var mode = c.tree[n + 6]
+            if mode == 0 and c.tree[c.parent[n] + 6] < 16:
+                mode = s_borrow(c, ty)
+            s_declare(c, n, name, mode)
+            c.out.borrows[n] = mode
+        if tag == P_ALIAS and ty != "":
+            let alias = s_word(c, n)
+            s_insert(c, alias, ty)
+        if ty != "":
+            c.out.types[n] = ty
+    elif tag == P_VARIANT:
+        c.out.types[n] = owner
+    elif tag == P_TYPE:
+        c.out.types[n] = s_type(c, n, owner)
+    var ch = s_left(c, n)
+    while ch != 0:
+        s_signatures(c, ch)
+        ch = s_next(c, ch)
+
+fn s_context(words: Vec[String], kinds: Vec[Int], nodes: Vec[Int], module: String) -> SContext:
+    let n = nodes.len()
+    let out = Semantic([""] * n, Vec.new(), Vec.new(), Vec.new(), [0] * n, [0] * n, [0] * n, [0] * n, [""] * n, [""] * n, Map.new(), Map.new())
+    return SContext(words, kinds, nodes, out, [0] * n, [0] * n, [0] * n, [""] * n, Map.new(), Map.new(), Map.new(), Map.new(), module, Map.new(), Map.new(), Map.new())
+
+fn analyze(words: Vec[String], kinds: Vec[Int], nodes: Vec[Int], root: Int) -> Semantic:
+    return analyze_file(words, kinds, nodes, root, "")
+
+fn analyze_file(words: Vec[String], kinds: Vec[Int], nodes: Vec[Int], root: Int, path: String) -> Semantic:
+    var c = s_context(words, kinds, nodes, "")
+    let n = nodes.len()
+    let out = c.out
+    if root == 0 or root + 7 >= n:
+        return out
+    s_register(c, root, 0, "")
+    s_imports(c, path, root)
+    s_constants(c)
+    s_signatures(c, root)
+    s_check(c, root, "")
+    s_accesses(c)
+    s_expand_instances(c)
+    var i = 8
+    while i + 7 < n:
+        let ty = s_primary(c, i)
+        if nodes[i] == P_NAME and out.known[out.symbols[i]] == 1:
+            let id = out.symbols[i]
+            var refs = out.known
+            var data = out.values
+            refs[i] = 1
+            data[i] = data[id]
+        if nodes[i] == P_LITERAL and (ty == "Bool" or ty == "Int" or ty == "UInt"):
+            let raw = s_word(c, i)
+            var literal = s_decimal(raw)
+            if raw == "true":
+                literal = 1
+            if raw == "false":
+                literal = 0
+            if literal >= 0:
+                var facts = out.known
+                var payload = out.values
+                facts[i] = 1
+                payload[i] = literal
+        if ty.contains("?"):
+            s_put(c, i, "")
+        else:
+            s_put(c, i, s_public_type(c, ty))
+        i = i + P_WIDTH
+    return out
+
+
+fn s_put(c: SContext, n: Int, ty: String) -> String:
+    var table = c.out.types
+    table[n] = ty
+    return ty
+
+fn s_link(c: SContext, n: Int, id: Int):
+    var links = c.out.symbols
+    links[n] = id
+
+fn s_mode(c: SContext, n: Int, mode: Int):
+    var modes = c.out.borrows
+    modes[n] = mode
+
+fn s_primary(c: SContext, n: Int) -> String:
+    return s_solve(c, c.out.types[n])
+
+fn s_literal(c: SContext, n: Int, expected: String) -> String:
+    let k = c.kinds[c.tree[n + 3]]
+    if k == 2:
+        if expected == "UInt" or expected == "Float":
+            return expected
+        return "Int"
+    if k == 3:
+        return "Float"
+    if k == 4:
+        return "Char"
+    if k >= 5 and k <= 12:
+        return "String"
+    if s_word(c, n) == "none":
+        if expected.starts_with("Option["):
+            return expected
+        return s_join("Option", [s_fresh(n, 0)])
+    return "Bool"
+
+fn s_primitive(t: String) -> Bool:
+    return t == "Int" or t == "Float" or t == "UInt" or t == "Bool" or t == "Char" or t == "String" or t == "Unit"
+
+fn s_require(c: SContext, n: Int, want: String, got: String):
+    if s_unify(c, want, got):
+        return
+    if s_primitive(want) and s_primitive(got):
+        s_error(c, n, f"expected {want}, found {got}")
+    elif s_head(want) == s_head(got) and s_concrete(want) and s_concrete(got):
+        let left = s_parts(want)
+        let right = s_parts(got)
+        if left.len() == right.len():
+            for i in 0..left.len():
+                let a = left[i]
+                let b = right[i]
+                if a != b and ((s_primitive(a) and s_primitive(b)) or (s_decimal(a) >= 0 and s_decimal(b) >= 0)):
+                    s_error(c, n, f"expected {want}, found {got}")
+
+fn s_item(ty: String) -> String:
+    let base = s_head(ty)
+    if base == "Range":
+        return "Int"
+    if base == "String":
+        return "Char"
+    if base == "Map":
+        return s_join("(", s_parts(ty))
+    return s_arg(ty, 0)
+
+fn s_decl(c: SContext, n: Int, mutable: Int):
+    var ctx = c
+    s_declare(ctx, n, s_word(c, n), mutable)
+
+fn s_pattern(c: SContext, n: Int, ty: String, mode: Int):
+    if n == 0:
+        return
+    let tag = c.tree[n]
+    s_put(c, n, ty)
+    if tag == P_NAME:
+        let name = s_word(c, n)
+        let prev = s_symbol(c, n, name)
+        if mode == 0 and prev != 0:
+            s_link(c, n, prev)
+            if c.mutable[prev] != 2:
+                s_error(c, n, f"cannot assign to immutable '{name}'")
+            s_require(c, n, s_primary(c, prev), ty)
+        else:
+            s_decl(c, n, mode)
+    elif tag == P_INDEX or tag == P_MEMBER:
+        let expected = s_expr(c, n, ty)
+        s_require(c, n, expected, ty)
+    elif tag == P_TUPLE or tag == P_CALL or tag == P_GROUP:
+        var ch = s_left(c, n)
+        var parts = s_parts(ty)
+        if tag == P_CALL:
+            let name = s_word(c, ch)
+            if name == "Err":
+                parts = [s_arg(ty, 1)]
+            elif name != "Some" and name != "Ok":
+                let cls = s_head(ty)
+                let variant = s_get(c.defs, cls + "." + name)
+                let vars = s_param_map(c, s_get(c.defs, cls), ty)
+                parts = Vec.new()
+                var slot = s_left(c, variant)
+                while slot != 0:
+                    parts.push(s_apply(c.out.types[slot], vars, 8))
+                    slot = s_next(c, slot)
+            ch = s_next(c, ch)
+        var index = 0
+        while ch != 0:
+            var elem = ""
+            if tag == P_GROUP:
+                elem = ty
+            elif index < parts.len():
+                elem = parts[index]
+            s_pattern(c, ch, elem, mode)
+            index = index + 1
+            ch = s_next(c, ch)
+
+fn s_field(c: SContext, node: Int, receiver: String, member: String) -> String:
+    let owner = s_head(receiver)
+    let slot = s_get(c.defs, owner + "." + member)
+    if slot == 0:
+        let imported = s_source(c, owner)
+        if imported.module != "":
+            let member_id = s_get(imported.defs, owner + "." + member)
+            if member_id != 0:
+                let names = s_param_map(imported, s_get(imported.defs, owner), receiver)
+                return s_apply(imported.out.types[member_id], names, 16)
+            let declared = s_get(imported.defs, member)
+            if imported.tree[declared] == P_BIND:
+                return imported.out.types[declared]
+        if owner == "Indexed":
+            if member == "index":
+                return "Int"
+            return s_arg(receiver, 0)
+        if owner == "GpuId" or owner == "vec3":
+            return "Int"
+        return ""
+    s_link(c, node, slot)
+    let vars = s_param_map(c, s_get(c.defs, owner), receiver)
+    return s_apply(c.out.types[slot], vars, 16)
+
+fn s_op(op: String) -> String:
+    if op == "==" or op == "!=":
+        return "__eq__"
+    if op == "<":
+        return "__lt__"
+    if op == "+":
+        return "__add__"
+    if op == "-":
+        return "__sub__"
+    if op == "*":
+        return "__mul__"
+    if op == "/":
+        return "__div__"
+    if op == "%":
+        return "__mod__"
+    return ""
+
+fn s_parameter(c: SContext, def: Int, index: Int, key: String) -> Int:
+    var ch = s_left(c, def)
+    var i = 0
+    while ch != 0:
+        if c.tree[ch] == P_PARAM or c.tree[ch] == P_FIELD:
+            if key != "":
+                if key == s_word(c, ch):
+                    return ch
+            elif i == index:
+                return ch
+            i = i + 1
+        ch = s_next(c, ch)
+    return 0
+
+fn s_match(c: SContext, vars: Map[String, String], formal: String, actual: String, n: Int):
+    if actual == "" or formal == "":
+        return
+    let expected = s_apply(formal, vars, 16)
+    if expected.starts_with("fn(") and actual.starts_with("fn("):
+        s_require(c, n, s_fn_result(expected), s_fn_result(actual))
+    else:
+        s_require(c, n, expected, actual)
+
+fn s_fn_type(c: SContext, id: Int) -> String:
+    let args: Vec[String] = Vec.new()
+    var ch = s_left(c, id)
+    while ch != 0:
+        if c.tree[ch] == P_PARAM:
+            var prefix = ""
+            if c.tree[ch + 6] == 1:
+                prefix = "ref "
+            elif c.tree[ch + 6] == 2:
+                prefix = "ref var "
+            args.push(prefix + c.out.types[ch])
+        ch = s_next(c, ch)
+    return "fn" + s_join("(", args) + " -> " + c.out.types[id]
+
+fn s_fn_result(sig: String) -> String:
+    let at = sig.rfind(" -> ")
+    if at < 0:
+        return ""
+    return sig[at + 4:]
+
+fn s_record(c: SContext, call: Int, def: Int, name: String, vars: Map[String, String]):
+    var targets = c.out.targets
+    targets[call] = name
+    c.out.definitions.insert(name, def)
+    c.out.substitutions.insert(name, vars)
+    s_link(c, call, def)
+
+fn s_instantiate(c: SContext, source: SContext, def: Int, call: Int, receiver: String, explicit: Vec[String], expected: String, args: Vec[Int]) -> String:
+    let vars: Map[String, String] = Map.new()
+    let parent = source.parent[def]
+    let owner = source.owner[def]
+    if source.tree[parent] == P_IMPL or source.tree[parent] == P_STRUCT or source.tree[parent] == P_CLASS:
+        let outer = s_generic(source, parent)
+        for i in 0..outer.len():
+            vars.insert(outer[i], s_fresh(call, 100 + i))
+        vars.insert("Self", owner)
+        if receiver.contains("["):
+            s_match(c, vars, owner, receiver, call)
+    let keys = s_generic(source, def)
+    for i in 0..keys.len():
+        if i < explicit.len():
+            vars.insert(keys[i], explicit[i])
+        else:
+            vars.insert(keys[i], s_fresh(call, i))
+    let target = s_apply(source.out.types[def], vars, 16)
+    if expected != "" and target.contains("?"):
+        s_unify(c, expected, target)
+    var offset = 0
+    let first = s_parameter(source, def, 0, "")
+    if first != 0 and s_word(source, first) == "self":
+        offset = 1
+        s_mode(c, call, source.out.borrows[first])
+    for i in 0..args.len():
+        let arg = args[i]
+        var key = ""
+        if c.tree[arg] == P_ARG:
+            key = s_word(c, arg)
+        let param = s_parameter(source, def, offset + i, key)
+        let formal = source.out.types[param]
+        let hint = s_solve(c, s_apply(formal, vars, 16))
+        let actual = s_expr(c, arg, hint)
+        s_match(c, vars, formal, actual, arg)
+        var mode = source.out.borrows[param]
+        if param != 0 and source.tree[param] == P_PARAM and source.tree[param + 6] == 0:
+            mode = s_borrow(c, s_solve(c, actual))
+        s_mode(c, arg, mode)
+    s_arity(c, source, def, call, offset, args)
+    let result = s_solve(c, target)
+    let arguments: Vec[String] = Vec.new()
+    let substitutions: Map[String, String] = Map.new()
+    var dependent = false
+    for key in keys:
+        let argument = s_solve(c, s_apply(key, vars, 16))
+        substitutions.insert(key, argument)
+        if s_dependent(c, call, argument):
+            dependent = true
+        arguments.push(argument)
+    let method = s_join(s_word(source, def), arguments)
+    var instance = method
+    if owner != "":
+        let concrete = s_solve(c, s_apply(owner, vars, 16))
+        substitutions.insert("Self", concrete)
+        if s_dependent(c, call, concrete):
+            dependent = true
+        for key in s_generic(source, parent):
+            substitutions.insert(key, s_solve(c, s_apply(key, vars, 16)))
+        instance = concrete + "." + method
+    if not dependent and (keys.len() > 0 or owner.contains("[") or (owner != "" and source.module == "")):
+        s_instance(c, instance)
+    if source.module == "":
+        s_record(c, call, def, instance, substitutions)
+    return result
+
+
+fn s_builtin(c: SContext, n: Int, name: String, recv: String, hints: Vec[String], args: Vec[Int], expected: String) -> String:
+    let base = s_head(recv)
+    let params = s_parts(recv)
+    var first = ""
+    var second = ""
+    for i in 0..args.len():
+        var hint = ""
+        if params.len() > i and (name == "push" or name == "insert"):
+            hint = s_solve(c, params[i])
+        let actual = s_expr(c, args[i], hint)
+        if hint != "":
+            s_require(c, args[i], hint, actual)
+        if i == 0:
+            first = actual
+        if i == 1:
+            second = actual
+    if name == "print" or name == "println" or name == "assert" or name == "assert_eq" or name == "assert_near" or name == "assert_ne" or name == "push" or name == "reverse" or name == "sort" or name == "sort_by":
+        return "Unit"
+    if name == "shared" and base == "gpu" and hints.len() > 0:
+        return s_join("Shared", [hints[0]])
+    if name == "dispatch":
+        return "Unit"
+    if name == "format" or name == "strip_prefix" or name == "strip_suffix" or name == "trim_start" or name == "trim_end":
+        return "String"
+    if name == "alloc" and base == "Region":
+        return first
+    if name == "divmod":
+        return "(Int, Int)"
+    if name == "Ok" or name == "Err" or name == "Some":
+        if expected.starts_with("Result[") or expected.starts_with("Option["):
+            return expected
+        if name == "Ok":
+            return s_join("Result", [first, s_fresh(n, 1)])
+        if name == "Err":
+            return s_join("Result", [s_fresh(n, 0), first])
+        return s_join("Option", [first])
+    if name == "alloc" and base == "Region":
+        return first
+    if name == "new" or name == "with_capacity" or name == "filled":
+        if expected != "" and s_head(expected) == base:
+            return expected
+        if recv.contains("["):
+            return recv
+        if base == "Vec" or base == "Deque" or base == "PriorityQueue" or base == "Set" or base == "Mutex" or base == "Channel":
+            if name == "filled" or base == "Mutex":
+                return s_join(base, [first])
+            return s_join(base, [s_fresh(n, 0)])
+        if base == "Map":
+            return s_join(base, [s_fresh(n, 0), s_fresh(n, 1)])
+        if first.starts_with("Vec["):
+            return s_join(base, [s_arg(first, 0)])
+        if base != "":
+            return base
+    if name == "len" or name == "byte_len" or name == "char_len" or name == "count" or name == "find" or name == "rfind" or name == "next_int" or name == "gcd" or name == "lcm" or name == "pow_mod" or name == "nanos" or name == "address":
+        return "Int"
+    if name == "next_i64":
+        if args.len() > 0:
+            var count = args[0]
+            if c.tree[count] == P_ARG:
+                count = s_left(c, count)
+            let width = s_decimal(s_word(c, count))
+            if width > 1 and width <= 32768:
+                return s_join("(", ["Int"] * width)
+        return "Int"
+    if name == "next_uint":
+        return "UInt"
+    if name == "next_float" or name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "floor" or name == "ceil" or name == "round":
+        return "Float"
+    if name == "contains" or name == "is_empty" or name == "starts_with" or name == "ends_with" or name == "is_null" or name == "is_file" or name == "is_dir" or name == "exists":
+        return "Bool"
+    if name == "split" or name == "split_whitespace" or name == "lines" or name == "args":
+        if base == "BufferedReader":
+            return "Result[Vec[String], String]"
+        return "Vec[String]"
+    if name == "bytes" or name == "ints":
+        return "Vec[Int]"
+    if name == "chars":
+        return "Vec[Char]"
+    if name == "stdin" or name == "stdout" or name == "memory" or name == "from_string" or name == "default":
+        return recv
+    if name == "as_ptr" or name == "symbol" or (name == "null" and base == "Ptr"):
+        return "Ptr"
+    if name == "as_c_str" or name == "from_ptr":
+        return "CStr"
+    if name == "open" and base == "DynLib":
+        return "DynLib"
+    if name == "contents" and base == "BufferedWriter":
+        return "Result[String, String]"
+    if name == "trim" or name == "replace" or name == "upper" or name == "lower" or name == "next_string" or name == "contents" or name == "to_string" or name == "sha256" or name == "join" or name == "platform":
+        return "String"
+    if base == "Map" and params.len() == 2:
+        if name == "insert":
+            return "Unit"
+        if name == "get" or name == "remove":
+            return s_join("Option", [params[1]])
+        if name == "keys":
+            return s_join("Vec", [params[0]])
+        if name == "values":
+            return s_join("Vec", [params[1]])
+    if params.len() >= 1:
+        if name == "pop" or name == "pop_front" or name == "pop_back" or name == "peek":
+            return s_join("Option", [params[0]])
+        if name == "filter":
+            return recv
+        if name == "map" and first.starts_with("fn("):
+            return s_join("Vec", [s_fn_result(first)])
+        if name == "enumerate":
+            return s_join("Vec", [s_join("Indexed", [params[0]])])
+        if name == "to_vec":
+            return s_join("Vec", [params[0]])
+        if name == "get" or name == "range_sum" or name == "range_min" or name == "range_max" or name == "query" or name == "prefix_sum":
+            return params[0]
+    if name == "global_id" or name == "local_id":
+        return "GpuId"
+    if name == "from_slice" and first.starts_with("Vec["):
+        return s_join(base, [s_arg(first, 0)])
+    return ""
+
+fn s_args(c: SContext, node: Int) -> Vec[Int]:
+    let args: Vec[Int] = Vec.new()
+    var arg = s_next(c, s_left(c, node))
+    while arg != 0:
+        args.push(arg)
+        arg = s_next(c, arg)
+    return args
+
+fn s_source(c: SContext, name: String) -> SContext:
+    match c.sources.get(name):
+        case Some(module_ctx):
+            return module_ctx
+        case none:
+            return c
+
+fn s_import_name(c: SContext, local: String) -> String:
+    let name = s_lookup(c.renames, local)
+    if name != "":
+        return name
+    return local
+
+fn s_bound_method(c: SContext, n: Int, base: String, method: String) -> Int:
+    var scope = c.scope[n]
+    while scope != 0:
+        var bound = s_find(c, scope, P_BOUND)
+        while bound != 0:
+            if c.tree[bound] == P_BOUND and s_word(c, bound) == base:
+                var trait_node = s_left(c, bound)
+                while trait_node != 0:
+                    let key = s_word(c, trait_node) + "." + method
+                    let prototype = s_get(c.defs, key)
+                    if prototype > 0:
+                        return prototype
+                    trait_node = s_next(c, trait_node)
+            bound = s_next(c, bound)
+        scope = c.scope[scope]
+    return 0
+
+fn s_call(c: SContext, n: Int, expected: String) -> String:
+    var callee = s_left(c, n)
+    let hints: Vec[String] = Vec.new()
+    if c.tree[callee] == P_SPECIALIZE:
+        callee = s_left(c, callee)
+        var hint = s_next(c, callee)
+        while hint != 0:
+            hints.push(s_type(c, hint, c.owner[n]))
+            hint = s_next(c, hint)
+    let name = s_word(c, callee)
+    let args = s_args(c, n)
+    var receiver = ""
+    var def = s_symbol(c, n, name)
+    if c.tree[callee] == P_MEMBER:
+        let base = s_left(c, callee)
+        if c.tree[base] == P_NAME and s_symbol(c, base, s_word(c, base)) == 0:
+            receiver = s_word(c, base)
+        else:
+            receiver = s_expr(c, base, "")
+        def = s_get(c.defs, s_head(receiver) + "." + name)
+        if def == 0:
+            def = s_bound_method(c, n, receiver, name)
+            if def != 0:
+                let ret = s_instantiate(c, c, def, n, receiver, hints, expected, args)
+                if ret == c.owner[def]:
+                    return receiver
+                return ret
+        if c.tree[def] == P_VARIANT:
+            for arg in args:
+                s_expr(c, arg, "")
+            s_link(c, callee, def)
+            if s_head(expected) == s_head(receiver):
+                return expected
+            return receiver
+    elif c.tree[callee] != P_NAME:
+        let target = s_expr(c, callee, "")
+        if target.starts_with("fn("):
+            for arg in args:
+                s_expr(c, arg, "")
+            return s_fn_result(target)
+    if c.tree[def] == P_FN or c.tree[def] == P_STRUCT or c.tree[def] == P_CLASS:
+        s_link(c, callee, def)
+        if c.tree[def] == P_FN:
+            s_put(c, callee, s_fn_type(c, def))
+        return s_instantiate(c, c, def, n, receiver, hints, expected, args)
+    if def != 0 and c.tree[callee] == P_NAME:
+        let ty = s_expr(c, callee, "")
+        if c.tree[s_left(c, n)] == P_SPECIALIZE and s_item(ty).starts_with("fn("):
+            let index = s_next(c, callee)
+            let id = s_symbol(c, index, s_word(c, index))
+            s_link(c, index, id)
+            s_put(c, index, "Int")
+            s_put(c, s_left(c, n), s_item(ty))
+            for arg in args:
+                s_expr(c, arg, "")
+            return s_fn_result(s_item(ty))
+        let method = s_get(c.defs, s_head(ty) + ".__call__")
+        if method != 0:
+            return s_instantiate(c, c, method, n, ty, hints, expected, args)
+        if ty.starts_with("fn("):
+            for arg in args:
+                s_expr(c, arg, "")
+            return s_fn_result(ty)
+    var key = s_head(receiver)
+    if receiver == "":
+        key = name
+    let module_ctx = s_source(c, key)
+    if module_ctx.module != "" and not (name == "next_i64" and args.len() > 0):
+        var target = 0
+        if receiver == "":
+            target = s_get(module_ctx.defs, s_import_name(c, name))
+        else:
+            target = s_get(module_ctx.defs, s_import_name(c, key) + "." + name)
+            if target == 0 and s_get(module_ctx.defs, key) == 0:
+                target = s_get(module_ctx.defs, name)
+        let tag = module_ctx.tree[target]
+        if tag == P_FN or tag == P_STRUCT or tag == P_CLASS:
+            if module_ctx.tree[target + 6] % 2 == 0:
+                s_error(c, callee, f"private declaration '{name}'")
+            return s_instantiate(c, module_ctx, target, n, receiver, hints, expected, args)
+    let inferred = s_builtin(c, n, s_import_name(c, name), receiver, hints, args, expected)
+    if inferred == "" and def == 0 and c.tree[callee] == P_NAME and s_lookup(c.renames, name) == "" and name != "Ok" and name != "Err":
+        s_error(c, callee, f"unknown function '{name}'")
+    return inferred
+
+fn s_binary(c: SContext, n: Int, expected: String) -> String:
+    let a = s_left(c, n)
+    let b = s_next(c, a)
+    let op = s_word(c, n)
+    if op == "|>" and c.tree[b] == P_NAME:
+        let fn_id = s_symbol(c, b, s_word(c, b))
+        if c.tree[fn_id] == P_FN:
+            let result = s_instantiate(c, c, fn_id, n, "", [], expected, [a])
+            s_put(c, b, result)
+            return result
+    let lhs = s_expr(c, a, expected)
+    if op == "*" and (lhs.starts_with("Vec[") or lhs.starts_with("Array[")):
+        s_expr(c, b, "Int")
+        if lhs.starts_with("Array[") and expected.starts_with("Array["):
+            return expected
+        return lhs
+    let method = s_get(c.defs, s_head(lhs) + "." + s_op(op))
+    if method > 0:
+        return s_instantiate(c, c, method, n, lhs, [], expected, [b])
+    let rhs = s_expr(c, b, lhs)
+    if op == "and" or op == "or":
+        s_require(c, a, "Bool", lhs)
+        s_require(c, b, "Bool", rhs)
+    elif op != "|>" and op != "in" and op != "is" and s_primitive(lhs) and s_primitive(rhs):
+        s_require(c, b, lhs, rhs)
+    if op == ".." or op == "..=":
+        return "Iterator[Int]"
+    if op == "and" or op == "or" or op == "is" or op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=" or op == "in":
+        return "Bool"
+    if op == "|>":
+        return rhs
+    if lhs == "Float" or rhs == "Float":
+        return "Float"
+    if lhs == "":
+        return rhs
+    return s_solve(c, lhs)
+
+fn s_container(c: SContext, n: Int, expected: String) -> String:
+    let tag = c.tree[n]
+    var base = "Vec"
+    var item = s_fresh(n, 0)
+    var val = s_fresh(n, 1)
+    if tag == P_DICT or (tag == P_COMPREHENSION and c.tree[s_left(c, n)] == P_PAIR):
+        base = "Map"
+    elif expected.starts_with("Array["):
+        base = "Array"
+    if expected.starts_with(base + "["):
+        item = s_arg(expected, 0)
+        val = s_arg(expected, 1)
+    var entry = s_left(c, n)
+    if tag == P_COMPREHENSION:
+        let target = s_next(c, entry)
+        let seq = s_next(c, target)
+        let kind = s_expr(c, seq, "")
+        s_pattern(c, target, s_item(kind), 1)
+        if s_next(c, seq) != 0:
+            s_expr(c, s_next(c, seq), "Bool")
+    var count = 0
+    while entry != 0:
+        if c.tree[entry] == P_PAIR:
+            let key = s_left(c, entry)
+            let value = s_next(c, key)
+            let kt = s_expr(c, key, item)
+            let vt = s_expr(c, value, val)
+            s_require(c, key, item, kt)
+            s_require(c, value, val, vt)
+        else:
+            let elem = s_expr(c, entry, s_solve(c, item))
+            s_require(c, entry, item, elem)
+        count = count + 1
+        if tag == P_COMPREHENSION:
+            break
+        entry = s_next(c, entry)
+    if base == "Array":
+        return s_join("Array", [item, f"{count}"])
+    if base == "Map":
+        return s_solve(c, s_join(base, [item, val]))
+    return s_solve(c, s_join(base, [item]))
+
+
+fn s_expression(c: SContext, n: Int, expected: String) -> String:
+    let tag = c.tree[n]
+    let a = s_left(c, n)
+    let b = s_next(c, a)
+    let name = s_word(c, n)
+    if tag == P_NAME:
+        let id = s_symbol(c, n, name)
+        if id > 0:
+            s_link(c, n, id)
+            if c.tree[id] == P_FN:
+                return s_fn_type(c, id)
+            return s_primary(c, id)
+        if name == "true" or name == "false" or name == "none":
+            return s_literal(c, n, expected)
+        let source = s_source(c, name)
+        if source.module != "":
+            let target = s_get(source.defs, s_import_name(c, name))
+            if source.tree[target] == P_FN:
+                return s_fn_type(source, target)
+            if source.tree[target] == P_BIND:
+                return source.out.types[target]
+            return name
+        if name == "std" or name == "Vec" or name == "Map":
+            return name
+        if s_lookup(c.renames, name) == "" and name != "_" and name != "Self" and name != "print":
+            s_error(c, n, f"undefined name '{name}'")
+        return ""
+    if tag == P_LITERAL:
+        return s_literal(c, n, expected)
+    if tag == P_UNARY:
+        let ty = s_expr(c, a, expected)
+        if name == "-":
+            let method = s_get(c.defs, s_head(ty) + ".__neg__")
+            if method > 0:
+                return s_instantiate(c, c, method, n, ty, [], expected, [])
+        if name == "not":
+            s_require(c, a, "Bool", ty)
+            return "Bool"
+        if name == "await":
+            return s_arg(ty, 0)
+        if name == "spawn":
+            return s_join("Task", [ty])
+        if name == "ref":
+            s_mode(c, n, 1)
+        if name == "move":
+            s_mode(c, n, 3)
+        return ty
+    if tag == P_BINARY:
+        return s_binary(c, n, expected)
+    if tag == P_CALL or tag == P_MACRO_CALL:
+        return s_call(c, n, expected)
+    if tag == P_ARG or tag == P_GROUP:
+        return s_expr(c, a, expected)
+    if tag == P_MEMBER:
+        if c.tree[a] == P_MEMBER and s_word(c, s_left(c, a)) == "std":
+            return name
+        let obj = s_expr(c, a, "")
+        return s_field(c, n, obj, name)
+    if tag == P_INDEX and c.tree[a] == P_NAME and c.tree[c.parent[n]] == P_MEMBER:
+        let base = s_word(c, a)
+        let decl = s_symbol(c, a, base)
+        if (decl == 0 and (s_source(c, base).module != "" or base == "Vec" or base == "Map")) or c.tree[decl] == P_STRUCT or c.tree[decl] == P_CLASS:
+            return s_type(c, n, c.owner[n])
+    if tag == P_INDEX or tag == P_SLICE:
+        let obj = s_expr(c, a, "")
+        let method = s_get(c.defs, s_head(obj) + ".__index__")
+        if method > 0:
+            return s_instantiate(c, c, method, n, obj, [], expected, [b])
+        var sub = b
+        while sub != 0:
+            s_expr(c, sub, "")
+            sub = s_next(c, sub)
+        if obj.starts_with("Map["):
+            return s_join("Option", [s_arg(obj, 1)])
+        if tag == P_SLICE:
+            if obj == "String":
+                return "String"
+            return s_join("Slice", [s_arg(obj, 0)])
+        return s_item(obj)
+    if tag == P_TUPLE:
+        let members: Vec[String] = Vec.new()
+        var ch = a
+        while ch != 0:
+            members.push(s_expr(c, ch, s_arg(expected, members.len())))
+            ch = s_next(c, ch)
+        return s_join("(", members)
+    if tag == P_LIST or tag == P_DICT or tag == P_COMPREHENSION:
+        return s_container(c, n, expected)
+    if tag == P_LAMBDA:
+        var ch = a
+        while ch != 0 and c.tree[ch] == P_PARAM:
+            ch = s_next(c, ch)
+        let result = s_expr(c, ch, s_fn_result(expected))
+        s_put(c, n, result)
+        return s_fn_type(c, n)
+    if tag == P_FSTRING:
+        var item = a
+        while item != 0:
+            s_expr(c, item, "")
+            item = s_next(c, item)
+        return "String"
+    if tag == P_PROPAGATE:
+        let inner = s_expr(c, a, "")
+        return s_arg(inner, 0)
+    if tag == P_COMPTIME:
+        s_check(c, a, expected)
+        let ret = s_find(c, a, P_RETURN)
+        return s_primary(c, s_left(c, ret))
+    return ""
+
+fn s_expr(c: SContext, n: Int, expected: String) -> String:
+    if n == 0:
+        return ""
+    let ty = s_expression(c, n, expected)
+    return s_put(c, n, ty)
+
+fn s_check(c: SContext, n: Int, expected: String):
+    if n == 0:
+        return
+    let tag = c.tree[n]
+    let a = s_left(c, n)
+    let b = s_next(c, a)
+    let flags = c.tree[n + 6]
+    if tag == P_FN:
+        var p = a
+        while p != 0:
+            if c.tree[p] == P_PARAM:
+                var init = s_left(c, p)
+                if c.tree[init] == P_TYPE:
+                    init = s_next(c, init)
+                if init != 0:
+                    s_expr(c, init, c.out.types[p])
+            p = s_next(c, p)
+        s_check(c, s_find(c, n, P_BLOCK), s_primary(c, n))
+    elif tag == P_BIND:
+        var init = a
+        var hint = ""
+        if c.tree[a] == P_TYPE:
+            hint = s_type(c, a, c.owner[n])
+            init = b
+        let inferred = s_expr(c, init, hint)
+        if hint != "":
+            s_require(c, init, hint, inferred)
+            s_put(c, n, hint)
+        else:
+            s_put(c, n, inferred)
+        if flags == 101 or flags == 103:
+            s_decl(c, n, 2)
+        else:
+            s_decl(c, n, 1)
+    elif tag == P_ASSIGN:
+        let rhs = s_expr(c, b, "")
+        s_put(c, n, rhs)
+        if c.tree[a] == P_NAME or c.tree[a] == P_TUPLE:
+            var mode = 0
+            if flags == 101:
+                mode = 2
+            if flags == 100:
+                mode = 1
+            s_pattern(c, a, rhs, mode)
+        else:
+            let lhs = s_expr(c, a, "")
+            if c.tree[a] == P_INDEX:
+                let base = s_left(c, a)
+                let obj = s_primary(c, base)
+                let setter = s_get(c.defs, s_head(obj) + ".__index_set__")
+                if setter > 0:
+                    s_instantiate(c, c, setter, a, obj, [], "Unit", [s_next(c, base), b])
+                    return
+                if obj.starts_with("Map["):
+                    s_require(c, b, s_arg(obj, 1), rhs)
+                    return
+            s_require(c, b, lhs, rhs)
+            var place = a
+            while c.tree[place] == P_MEMBER or c.tree[place] == P_INDEX:
+                place = s_left(c, place)
+            let decl = c.out.symbols[place]
+            if c.tree[decl] == P_PARAM and s_word(c, decl) == "self":
+                s_mode(c, decl, 2)
+    elif tag == P_RETURN:
+        let actual = s_expr(c, a, expected)
+        if actual != "":
+            s_require(c, n, expected, actual)
+    elif tag == P_IF or tag == P_ELIF or tag == P_WHILE:
+        let condition = s_expr(c, a, "Bool")
+        s_require(c, a, "Bool", condition)
+        var branch = b
+        while branch != 0:
+            s_check(c, branch, expected)
+            branch = s_next(c, branch)
+    elif tag == P_FOR:
+        let source = s_expr(c, b, "")
+        s_pattern(c, a, s_item(source), 1)
+        s_check(c, s_next(c, b), expected)
+    elif tag == P_MATCH:
+        let target = s_expr(c, a, "")
+        var arm = b
+        while arm != 0:
+            let pattern = s_left(c, arm)
+            s_pattern(c, pattern, target, 1)
+            var guard = s_next(c, pattern)
+            if c.tree[guard] != P_BLOCK:
+                s_expr(c, guard, "Bool")
+                guard = s_next(c, guard)
+            s_check(c, guard, expected)
+            arm = s_next(c, arm)
+    elif tag >= P_NAME or tag == P_COMPTIME:
+        s_expr(c, n, "")
+    else:
+        if tag == P_REGION:
+            let key = s_key(n, s_word(c, n))
+            c.defs.insert(key, n)
+            s_put(c, n, "Region")
+        if tag == P_CATCH and c.tree[a] == P_NAME:
+            s_pattern(c, a, "String", 1)
+            s_check(c, b, expected)
+            return
+        var ch = a
+        while ch != 0:
+            if c.tree[ch] != P_TYPE and c.tree[ch] != P_GENERIC and c.tree[ch] != P_PARAM:
+                s_check(c, ch, expected)
+            ch = s_next(c, ch)
+
+
+### The constant interpreter owns its values. A slot is immutable except for
+### explicit field/index assignments. Index zero denotes a failed evaluation.
+class SValue:
+    tag: Int
+    number: Int
+    real: Float
+    text: String
+    fields: Vec[Int]
+
+class SEval:
+    c: SContext
+    values: Vec[SValue]
+    cache: Vec[Int]
+    fuel: Vec[Int]
+
+class SFrame:
+    vars: Map[String, Int]
+
+fn s_step(e: SEval, n: Int, depth: Int) -> Bool:
+    var fuel = e.fuel
+    if fuel[0] <= 0 or depth > 96:
+        s_error(e.c, n, "comptime evaluation exceeded its step or recursion limit")
+        return false
+    fuel[0] = fuel[0] - 1
+    return true
+
+fn s_save(e: SEval, value: SValue) -> Int:
+    let id = e.values.len()
+    e.values.push(value)
+    return id
+
+fn s_int(e: SEval, value: Int) -> Int:
+    return s_save(e, SValue(0, value, 0.0, "", []))
+
+fn s_float(e: SEval, value: Float) -> Int:
+    return s_save(e, SValue(-2, 0, value, "", []))
+
+fn s_string(e: SEval, value: String) -> Int:
+    return s_save(e, SValue(-3, 0, 0.0, value, []))
+
+fn s_truth(e: SEval, value: Bool) -> Int:
+    if value:
+        return s_int(e, 1)
+    return s_int(e, 0)
+
+fn s_render(e: SEval, id: Int) -> String:
+    let value = e.values[id]
+    if value.tag == -3:
+        return value.text
+    if value.tag == -2:
+        let real = value.real
+        return f"{real}"
+    if value.tag == 0:
+        let number = value.number
+        return f"{number}"
+    let fields: Vec[String] = Vec.new()
+    for child in value.fields:
+        fields.push(s_render(e, child))
+    let args = s_text.join(fields, ", ")
+    if value.tag > 0:
+        return s_word(e.c, value.tag) + "(" + args + ")"
+    return "[" + args + "]"
+
+fn s_fact(e: SEval, n: Int, id: Int):
+    if id <= 0:
+        return
+    var constants = e.c.out.constants
+    constants[n] = s_render(e, id)
+    let value = e.values[id]
+    if value.tag == 0:
+        var values = e.c.out.values
+        var known = e.c.out.known
+        values[n] = value.number
+        known[n] = 1
+
+fn s_initializer(c: SContext, n: Int) -> Int:
+    let a = s_left(c, n)
+    if c.tree[a] == P_TYPE:
+        return s_next(c, a)
+    return a
+
+fn s_constant(e: SEval, n: Int, depth: Int) -> Int:
+    var cache = e.cache
+    if cache[n] == -1:
+        s_error(e.c, n, "cyclic constant dependency")
+        return 0
+    if cache[n] != 0:
+        if cache[n] < 0:
+            return 0
+        return cache[n]
+    cache[n] = -1
+    let expr = s_initializer(e.c, n)
+    let value = s_eval(e, SFrame(Map.new()), expr, depth + 1)
+    if value > 0:
+        cache[n] = value
+        s_fact(e, expr, value)
+        s_fact(e, n, value)
+    else:
+        cache[n] = -2
+        s_error(e.c, n, "constant initializer could not be evaluated")
+    return value
+
+fn s_constants(c: SContext):
+    let values: Vec[SValue] = Vec.new()
+    values.push(SValue(0, 0, 0.0, "", []))
+    let e = SEval(c, values, [0] * c.tree.len(), [1000000])
+    var n = 8
+    while n + 7 < c.tree.len():
+        if c.tree[n] == P_BIND and c.tree[n + 6] == 102:
+            s_constant(e, n, 0)
+        elif c.tree[n] == P_COMPTIME and c.parent[n] != 0 and c.tree[c.parent[n]] == P_BIND:
+            let parent = c.parent[n]
+            if c.tree[parent + 6] != 102:
+                let result = s_eval(e, SFrame(Map.new()), n, 0)
+                s_fact(e, n, result)
+                s_fact(e, parent, result)
+                if result <= 0:
+                    s_error(c, n, "comptime expression did not produce a constant")
+        n = n + P_WIDTH
+
+fn s_float_op(e: SEval, op: String, a: Float, b: Float) -> Int:
+    if op == "+":
+        return s_float(e, a + b)
+    if op == "-":
+        return s_float(e, a - b)
+    if op == "*":
+        return s_float(e, a * b)
+    if op == "/":
+        return s_float(e, a / b)
+    if op == "<":
+        return s_truth(e, a < b)
+    if op == ">":
+        return s_truth(e, a > b)
+    if op == "<=":
+        return s_truth(e, a <= b)
+    if op == ">=":
+        return s_truth(e, a >= b)
+    if op == "==":
+        return s_truth(e, a == b)
+    if op == "!=":
+        return s_truth(e, a != b)
+    return 0
+
+fn s_integer_op(e: SEval, n: Int, op: String, a: Int, b: Int) -> Int:
+    if op == "+":
+        return s_int(e, a + b)
+    if op == "-":
+        return s_int(e, a - b)
+    if op == "*":
+        return s_int(e, a * b)
+    if op == "/" or op == "%":
+        if b == 0 or (a == -9223372036854775807 - 1 and b == -1):
+            s_error(e.c, n, "invalid division in constant expression")
+            return 0
+        if op == "/":
+            return s_int(e, a / b)
+        return s_int(e, a % b)
+    if op == "<":
+        return s_truth(e, a < b)
+    if op == ">":
+        return s_truth(e, a > b)
+    if op == "<=":
+        return s_truth(e, a <= b)
+    if op == ">=":
+        return s_truth(e, a >= b)
+    if op == "==":
+        return s_truth(e, a == b)
+    if op == "!=":
+        return s_truth(e, a != b)
+    if op == "and":
+        return s_truth(e, a != 0 and b != 0)
+    if op == "or":
+        return s_truth(e, a != 0 or b != 0)
+    return 0
+
+
+fn s_copy_value(e: SEval, n: Int, id: Int, depth: Int) -> Int:
+    if id <= 0:
+        return 0
+    let value = e.values[id]
+    if value.tag <= 0 and value.tag != -1:
+        return id
+    if not s_step(e, n, depth):
+        return 0
+    let items: Vec[Int] = Vec.new()
+    for item in value.fields:
+        let child = s_copy_value(e, n, item, depth + 1)
+        if child == 0:
+            return 0
+        items.push(child)
+    return s_save(e, SValue(value.tag, 0, 0.0, "", items))
+
+fn s_eval_binary(e: SEval, frame: SFrame, n: Int, depth: Int) -> Int:
+    let c = e.c
+    let a = s_left(c, n)
+    let b = s_next(c, a)
+    let op = s_word(c, n)
+    let left = s_eval(e, frame, a, depth + 1)
+    if left <= 0:
+        return 0
+    let x = e.values[left]
+    if op == "and" and x.number == 0:
+        return left
+    if op == "or" and x.number != 0:
+        return left
+    let right = s_eval(e, frame, b, depth + 1)
+    if right <= 0:
+        return 0
+    let y = e.values[right]
+    if x.tag == -1 and op == "*" and y.tag == 0 and x.fields.len() == 1:
+        let count = y.number
+        if count < 0 or count > e.fuel[0]:
+            s_error(c, n, "constant array exceeds allocation limit")
+            return 0
+        let items: Vec[Int] = Vec.new()
+        for index in 0..count:
+            if not s_step(e, n, depth):
+                return 0
+            let copy = s_copy_value(e, n, x.fields[0], depth + 1)
+            if copy <= 0:
+                return 0
+            items.push(copy)
+        return s_save(e, SValue(-1, 0, 0.0, "", items))
+    if x.tag == -3 and y.tag == -3 and op == "+":
+        if x.text.byte_len() + y.text.byte_len() > 1048576:
+            s_error(c, n, "constant string exceeds allocation limit")
+            return 0
+        return s_string(e, x.text + y.text)
+    if x.tag == -2 and y.tag == -2:
+        return s_float_op(e, op, x.real, y.real)
+    if x.tag == 0 and y.tag == 0:
+        return s_integer_op(e, n, op, x.number, y.number)
+    return 0
+
+### The lexical scope is part of the frame key, so shadowing in one
+### nested block does not change the caller's or outer block's binding.
+fn s_frame_key(c: SContext, frame: SFrame, n: Int, name: String) -> String:
+    var scope = c.scope[n]
+    while scope != 0:
+        let key = s_key(scope, name)
+        if s_get(frame.vars, key) != 0:
+            return key
+        scope = c.scope[scope]
+    return s_key(c.scope[n], name)
+
+fn s_const_arg(e: SEval, frame: SFrame, n: Int, depth: Int) -> Int:
+    let c = e.c
+    let raw = s_word(c, n)
+    let literal = s_decimal(raw)
+    if literal >= 0:
+        return s_int(e, literal)
+    let local = s_get(frame.vars, s_frame_key(c, frame, n, raw))
+    if local > 0:
+        return local
+    let decl = s_symbol(c, n, raw)
+    if c.tree[decl] == P_BIND and c.tree[decl + 6] == 102:
+        return s_constant(e, decl, depth + 1)
+    return 0
+
+fn s_eval_call(e: SEval, frame: SFrame, n: Int, depth: Int) -> Int:
+    let c = e.c
+    var target = s_left(c, n)
+    if c.tree[target] == P_SPECIALIZE:
+        target = s_left(c, target)
+    let def = s_symbol(c, n, s_word(c, target))
+    let args = s_args(c, n)
+    if c.tree[def] == P_STRUCT:
+        let items: Vec[Int] = Vec.new()
+        for arg in args:
+            let value = s_eval(e, frame, arg, depth + 1)
+            if value <= 0:
+                return 0
+            items.push(value)
+        return s_save(e, SValue(def, 0, 0.0, "", items))
+    if c.tree[def] != P_FN or (c.tree[def + 6] / 4 % 2) == 0:
+        return 0
+    let callee = SFrame(Map.new())
+    if c.tree[s_left(c, n)] == P_SPECIALIZE:
+        var formal = s_left(c, def)
+        var supplied = s_next(c, target)
+        while supplied != 0 and formal != 0 and c.tree[formal] == P_GENERIC:
+            if s_left(c, formal) != 0:
+                let constant = s_const_arg(e, frame, supplied, depth + 1)
+                if constant <= 0:
+                    return 0
+                callee.vars.insert(s_key(def, s_word(c, formal)), constant)
+            supplied = s_next(c, supplied)
+            formal = s_next(c, formal)
+    for i in 0..args.len():
+        let arg = args[i]
+        var key = ""
+        if c.tree[arg] == P_ARG:
+            key = s_word(c, arg)
+        let param = s_parameter(c, def, i, key)
+        let value = s_eval(e, frame, arg, depth + 1)
+        if value <= 0 or param == 0:
+            return 0
+        callee.vars.insert(s_key(def, s_word(c, param)), s_copy_value(e, n, value, depth + 1))
+    var param_index = s_left(c, def)
+    while param_index != 0:
+        if c.tree[param_index] == P_PARAM:
+            let key = s_key(def, s_word(c, param_index))
+            if s_get(callee.vars, key) == 0:
+                let value = s_eval(e, callee, s_initializer(c, param_index), depth + 1)
+                if value <= 0:
+                    return 0
+                callee.vars.insert(key, value)
+        param_index = s_next(c, param_index)
+    let result = s_run(e, callee, s_find(c, def, P_BLOCK), depth + 1)
+    if result < 0:
+        return 0
+    return result
+
+fn s_slot(e: SEval, frame: SFrame, n: Int, object_id: Int, depth: Int) -> Int:
+    let c = e.c
+    let value = e.values[object_id]
+    if c.tree[n] == P_INDEX and value.tag == -1:
+        let idx = s_eval(e, frame, s_next(c, s_left(c, n)), depth + 1)
+        if idx <= 0:
+            return -1
+        let i = e.values[idx].number
+        if i >= 0 and i < value.fields.len():
+            return i
+        s_error(c, n, "array index out of bounds during comptime")
+    if c.tree[n] == P_MEMBER and value.tag > 0:
+        var field = s_left(c, value.tag)
+        var i = 0
+        while field != 0:
+            if c.tree[field] == P_FIELD:
+                if s_word(c, field) == s_word(c, n) and i < value.fields.len():
+                    return i
+                i = i + 1
+            field = s_next(c, field)
+    return -1
+
+fn s_eval(e: SEval, frame: SFrame, n: Int, depth: Int) -> Int:
+    if n == 0 or not s_step(e, n, depth):
+        return 0
+    let c = e.c
+    let tag = c.tree[n]
+    let a = s_left(c, n)
+    let name = s_word(c, n)
+    if tag == P_LITERAL:
+        let kind = c.kinds[c.tree[n + 3]]
+        if kind == 2:
+            let number = s_decimal(name)
+            if number >= 0:
+                return s_int(e, number)
+        if kind == 3:
+            let scan = SScanner.from_string(s_text.replace(name, "_", ""))
+            return s_float(e, scan.next_float())
+        if kind == 5 and name.byte_len() >= 2:
+            return s_string(e, name[1:name.byte_len() - 1])
+        if name == "true" or name == "false":
+            return s_truth(e, name == "true")
+    if tag == P_NAME:
+        let local = s_get(frame.vars, s_frame_key(c, frame, n, name))
+        if local > 0:
+            return local
+        let decl = s_symbol(c, n, name)
+        if c.tree[decl] == P_BIND and c.tree[decl + 6] == 102:
+            return s_constant(e, decl, depth + 1)
+    if tag == P_UNARY:
+        let id = s_eval(e, frame, a, depth + 1)
+        if id <= 0:
+            return 0
+        let value = e.values[id]
+        if name == "not":
+            return s_truth(e, value.number == 0)
+        if name == "-" and value.tag == -2:
+            return s_float(e, -value.real)
+        if name == "-":
+            return s_int(e, -value.number)
+        if name == "+":
+            return id
+    if tag == P_BINARY:
+        return s_eval_binary(e, frame, n, depth)
+    if tag == P_CALL:
+        return s_eval_call(e, frame, n, depth)
+    if tag == P_ARG or tag == P_GROUP:
+        return s_eval(e, frame, a, depth + 1)
+    if tag == P_MEMBER or tag == P_INDEX:
+        let obj = s_eval(e, frame, a, depth + 1)
+        if obj <= 0:
+            return 0
+        let slot = s_slot(e, frame, n, obj, depth)
+        if slot >= 0:
+            return e.values[obj].fields[slot]
+    if tag == P_LIST or tag == P_TUPLE:
+        let items: Vec[Int] = Vec.new()
+        var arg = a
+        while arg != 0:
+            let value = s_eval(e, frame, arg, depth + 1)
+            if value <= 0:
+                return 0
+            items.push(value)
+            arg = s_next(c, arg)
+        return s_save(e, SValue(-1, 0, 0.0, "", items))
+    if tag == P_COMPTIME:
+        let result = s_run(e, frame, a, depth + 1)
+        if result > 0:
+            return result
+    return 0
+
+
+### Control signals from blocks: positive value for return, zero for
+### fallthrough, -1 for a failed evaluation, -2 break and -3 continue.
+fn s_run(e: SEval, frame: SFrame, n: Int, depth: Int) -> Int:
+    if n == 0 or not s_step(e, n, depth):
+        return -1
+    let c = e.c
+    let kind = c.tree[n]
+    let a = s_left(c, n)
+    let b = s_next(c, a)
+    if kind == P_BLOCK:
+        var stmt = a
+        while stmt != 0:
+            let signal = s_run(e, frame, stmt, depth + 1)
+            if signal != 0:
+                return signal
+            stmt = s_next(c, stmt)
+        return 0
+    if kind == P_BIND or kind == P_ASSIGN:
+        var expr = b
+        var dest = a
+        if kind == P_BIND:
+            expr = s_initializer(c, n)
+            dest = n
+        let value = s_eval(e, frame, expr, depth + 1)
+        if value <= 0:
+            return -1
+        let copy = s_copy_value(e, n, value, depth)
+        if copy <= 0:
+            return -1
+        if c.tree[dest] == P_NAME or kind == P_BIND:
+            let name = s_word(c, dest)
+            if kind == P_BIND:
+                frame.vars.insert(s_key(c.scope[dest], name), copy)
+            else:
+                frame.vars.insert(s_frame_key(c, frame, dest, name), copy)
+            return 0
+        let obj = s_eval(e, frame, s_left(c, dest), depth + 1)
+        if obj <= 0:
+            return -1
+        let slot = s_slot(e, frame, dest, obj, depth)
+        if slot < 0:
+            return -1
+        var fields = e.values[obj].fields
+        fields[slot] = copy
+        return 0
+    if kind == P_RETURN:
+        let value = s_eval(e, frame, a, depth + 1)
+        if value <= 0:
+            return -1
+        return value
+    if kind == P_BREAK:
+        return -2
+    if kind == P_CONTINUE:
+        return -3
+    if kind == P_IF:
+        var arm = n
+        while arm != 0:
+            let test = s_left(c, arm)
+            if c.tree[arm] == P_ELSE:
+                return s_run(e, frame, test, depth + 1)
+            let value = s_eval(e, frame, test, depth + 1)
+            if value <= 0:
+                return -1
+            let body = s_next(c, test)
+            if e.values[value].number != 0:
+                return s_run(e, frame, body, depth + 1)
+            if arm == n:
+                arm = s_next(c, body)
+            else:
+                arm = s_next(c, arm)
+        return 0
+    if kind == P_WHILE or kind == P_LOOP:
+        loop:
+            var body = a
+            if kind == P_WHILE:
+                let test = s_eval(e, frame, a, depth + 1)
+                if test <= 0:
+                    return -1
+                if e.values[test].number == 0:
+                    return 0
+                body = b
+            let signal = s_run(e, frame, body, depth + 1)
+            if signal == -2:
+                return 0
+            if signal != 0 and signal != -3:
+                return signal
+    if kind == P_FOR and s_word(c, b) != ".." and s_word(c, b) != "..=":
+        let sequence = s_eval(e, frame, b, depth + 1)
+        if sequence == 0 or e.values[sequence].tag != -1:
+            return -1
+        for item in e.values[sequence].fields:
+            frame.vars.insert(s_key(n, s_word(c, a)), item)
+            let signal = s_run(e, frame, s_next(c, b), depth + 1)
+            if signal == -2:
+                return 0
+            if signal != 0 and signal != -3:
+                return signal
+        return 0
+    if kind == P_FOR:
+        let first = s_left(c, b)
+        let lower = s_eval(e, frame, first, depth + 1)
+        let upper = s_eval(e, frame, s_next(c, first), depth + 1)
+        if lower <= 0 or upper <= 0:
+            return -1
+        let end = e.values[upper].number
+        let inclusive = s_word(c, b) == "..="
+        var index = e.values[lower].number
+        while index < end or (inclusive and index == end):
+            frame.vars.insert(s_key(n, s_word(c, a)), s_int(e, index))
+            let signal = s_run(e, frame, s_next(c, b), depth + 1)
+            if signal == -2:
+                return 0
+            if signal != 0 and signal != -3:
+                return signal
+            if index == end:
+                break
+            index = index + 1
+        return 0
+    return -1
+
+
+### Imported signatures live in separate contexts. The primary AST, local
+### declaration ids, and source offsets never depend on import order.
+@noarc
+fn s_import_tree(kinds: Vec[Int]) -> Vec[Int]:
+    region module_syntax:
+        var nodes = module_syntax.alloc(Vec.new[Int]())
+        var errors = module_syntax.alloc(Vec.new[Int]())
+        let root = parse(kinds, nodes, errors)
+        var result: Vec[Int] = Vec.new()
+        if errors.len() == 0:
+            for word in nodes:
+                result.push(word)
+            result[7] = root
+        return move result
+
+fn s_public_type(c: SContext, ty: String) -> String:
+    if ty == "" or ty.starts_with("fn("):
+        return ty
+    let name = s_head(ty)
+    let full = s_lookup(c.qualified, name)
+    if full == "" and not ty.contains("[") and not ty.starts_with("("):
+        return ty
+    let parts: Vec[String] = Vec.new()
+    for part in s_parts(ty):
+        parts.push(s_public_type(c, part))
+    if full != "":
+        return s_join(full, parts)
+    return s_join(name, parts)
+
+### Only consult a resolved package installation. An absent or malformed
+### lock entry never authorizes loading an adjacent source tree.
+fn s_locked(folder: String, module_name: String) -> String:
+    let lock = s_fs.join(folder, "velo.lock")
+    if not s_fs.is_file(lock):
+        return ""
+    match s_fs.read_lines(lock):
+        case Ok(lines):
+            var selected = false
+            var registry = false
+            for line in lines:
+                if line.starts_with("[[package]]"):
+                    selected = false
+                    registry = false
+                let parts = s_text.split(line, "\"")
+                if parts.len() < 3:
+                    continue
+                if line.starts_with("module = "):
+                    selected = parts[1] == module_name
+                if line.starts_with("source = "):
+                    registry = parts[1].starts_with("registry+")
+                if selected and registry and line.starts_with("sha256 = "):
+                    let hash = parts[1]
+                    if hash.byte_len() != 64:
+                        return ""
+                    for b in hash.bytes():
+                        if not ((48 <= b and b <= 57) or (97 <= b and b <= 102)):
+                            return ""
+                    return s_fs.join(folder, ".velo/registry/" + hash + "/src/lib.vl")
+        case Err(reason):
+            return ""
+    return ""
+
+fn s_path(path: String, name: String) -> String:
+    var folder = s_fs.parent(path)
+    let unit = s_text.replace(name, ".", "/")
+    if name.starts_with("std."):
+        let tail = name[4:name.byte_len()]
+        let file = s_fs.join("stdlib", tail + ".vl")
+        if s_fs.is_file(file):
+            return file
+        while folder != "":
+            let found = s_fs.join(folder, file)
+            if s_fs.is_file(found):
+                return found
+            let parent = s_fs.parent(folder)
+            if parent == folder:
+                break
+            folder = parent
+        return ""
+    if path == "":
+        return ""
+    let local = s_fs.join(folder, unit + ".vl")
+    if s_fs.is_file(local):
+        return local
+    let directory = s_fs.join(folder, unit + "/mod.vl")
+    if s_fs.is_file(directory):
+        return directory
+    while folder != "":
+        let manifest = s_fs.join(folder, "velo.toml")
+        if s_fs.is_file(manifest):
+            match s_fs.read_lines(manifest):
+                case Ok(lines):
+                    var table = ""
+                    for line in lines:
+                        let trimmed = line.trim()
+                        if trimmed.starts_with("["):
+                            table = trimmed
+                        let pieces = s_text.split(trimmed, "=")
+                        if pieces.len() < 2:
+                            continue
+                        let key = s_text.replace(pieces[0].trim(), "-", "_")
+                        let values = s_text.split(trimmed, "\"")
+                        if values.len() < 2:
+                            continue
+                        if table == "[package]" and key == "name" and s_text.replace(values[1], "-", "_") == name:
+                            return s_fs.join(folder, "src/lib.vl")
+                        if table == "[dependencies]" and key == name:
+                            if trimmed.contains("path"):
+                                return s_fs.join(s_fs.join(folder, values[1]), "src/lib.vl")
+                            return s_locked(folder, name)
+                case Err(reason):
+                    return ""
+            break
+        let parent = s_fs.parent(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return ""
+
+fn s_export_type(c: SContext, module: SContext, ty: String):
+    let head = s_head(ty)
+    if head == "" or head == "(" or s_primitive(head):
+        return
+    c.sources.insert(head, module)
+    if head != "Vec" and head != "Map" and head != "Array" and head != "Task" and head != "Result" and head != "Option" and head != "Slice":
+        c.qualified.insert(head, module.module + "." + head)
+
+fn s_load(c: SContext, path: String, name: String) -> SContext:
+    match c.sources.get(name):
+        case Some(loaded):
+            return loaded
+        case none:
+            let file = s_path(path, name)
+            if file == "" or not s_fs.is_file(file):
+                return c
+            match s_fs.read_text(file):
+                case Ok(text):
+                    let tokens = lex(text)
+                    let tree = s_import_tree(tokens.kinds)
+                    if tree.len() < 8:
+                        return c
+                    let root = tree[7]
+                    var module_ctx = s_context(tokens.words, tokens.kinds, tree, name)
+                    s_register(module_ctx, root, 0, "")
+                    s_signatures(module_ctx, root)
+                    var child = s_left(module_ctx, root)
+                    while child != 0:
+                        let tag = tree[child]
+                        if tag == P_IMPL or (tag >= P_STRUCT and tag <= P_TRAIT and tree[child + 6] % 2 == 1):
+                            s_export_type(c, module_ctx, module_ctx.out.types[child])
+                        child = s_next(module_ctx, child)
+                    c.sources.insert(name, module_ctx)
+                    return module_ctx
+                case Err(reason):
+                    return c
+
+fn s_rename(c: SContext, alias: String, exported: String):
+    c.renames.insert(alias, exported)
+
+fn s_alias(c: SContext, local: String, source: SContext, name: String):
+    c.sources.insert(local, source)
+    c.renames.insert(local, name)
+
+fn s_imports(c: SContext, path: String, root: Int):
+    var child = s_left(c, root)
+    while child != 0:
+        let tag = c.tree[child]
+        if tag == P_IMPORT or tag == P_MOD:
+            let begin = c.tree[child + 1]
+            let finish = c.tree[child + 2]
+            var index = begin + 1
+            var module_name = c.words[index]
+            var local_name = module_name
+            index = index + 1
+            while index + 1 < finish and c.words[index] == ".":
+                local_name = c.words[index + 1]
+                module_name = module_name + "." + local_name
+                index = index + 2
+            let source = s_load(c, path, module_name)
+            if source.module != "" or c.words[begin] == "from":
+                if c.words[begin] == "from":
+                    index = index + 1
+                    while index < finish:
+                        let exported = c.words[index]
+                        var alias = exported
+                        index = index + 1
+                        if index + 1 < finish and c.words[index] == "as":
+                            alias = c.words[index + 1]
+                            index = index + 2
+                        if source.module != "":
+                            s_alias(c, alias, source, exported)
+                        else:
+                            s_rename(c, alias, exported)
+                        index = index + 1
+                else:
+                    if index + 1 < finish and c.words[index] == "as":
+                        local_name = c.words[index + 1]
+                    s_alias(c, local_name, source, "")
+        child = s_next(c, child)
+
+
+fn s_arity(c: SContext, source: SContext, def: Int, call: Int, offset: Int, args: Vec[Int]):
+    # A forward-declared class/struct in a header has no visible constructor fields.
+    if (source.tree[def] == P_STRUCT or source.tree[def] == P_CLASS) and s_find(source, def, P_FIELD) == 0:
+        return
+    let supplied: Map[String, Int] = Map.new()
+    for i in 0..args.len():
+        let arg = args[i]
+        var key = ""
+        if c.tree[arg] == P_ARG:
+            key = s_word(c, arg)
+        let param = s_parameter(source, def, offset + i, key)
+        if param == 0:
+            s_error(c, arg, "unexpected argument")
+        else:
+            let name = s_word(source, param)
+            if s_get(supplied, name) != 0:
+                s_error(c, arg, f"duplicate argument '{name}'")
+            supplied.insert(name, arg)
+    var param = s_left(source, def)
+    while param != 0:
+        if source.tree[param] == P_PARAM or source.tree[param] == P_FIELD:
+            let name = s_word(source, param)
+            if name != "self" and s_get(supplied, name) == 0 and s_initializer(source, param) == 0:
+                s_error(c, call, f"missing argument '{name}'")
+        param = s_next(source, param)
+
+fn s_place(c: SContext, n: Int) -> Int:
+    var node = n
+    while c.tree[node] == P_MEMBER or c.tree[node] == P_INDEX or c.tree[node] == P_ARG or c.tree[node] == P_GROUP or c.tree[node] == P_UNARY:
+        node = s_left(c, node)
+    if c.tree[node] == P_NAME:
+        return c.out.symbols[node]
+    return 0
+
+fn s_mutate(c: SContext, n: Int) -> Bool:
+    let id = s_place(c, n)
+    if id == 0:
+        return false
+    let name = s_word(c, id)
+    if c.tree[id] == P_PARAM and name == "self" and c.tree[id + 6] == 0:
+        if c.out.borrows[id] != 2:
+            s_mode(c, id, 2)
+            return true
+    elif c.tree[id] == P_PARAM and c.out.borrows[id] == 1:
+        s_error(c, n, f"cannot mutate read-only parameter '{name}'")
+    elif c.tree[id] == P_BIND and c.mutable[id] != 2 and not c.out.types[id].starts_with("Shared["):
+        s_error(c, n, f"cannot mutate immutable '{name}'")
+    return false
+
+### Recompute receiver access until the call graph stabilizes. This handles
+### methods declared before a callee that mutates self, including recursion.
+fn s_accesses(c: SContext):
+    var changed = true
+    while changed:
+        changed = false
+        var n = 8
+        while n + 7 < c.tree.len():
+            let a = s_left(c, n)
+            if c.tree[n] == P_ASSIGN and (c.tree[a] == P_MEMBER or c.tree[a] == P_INDEX):
+                if s_mutate(c, a):
+                    changed = true
+            if c.tree[n] == P_CALL:
+                let def = c.out.symbols[n]
+                if c.tree[def] == P_FN:
+                    let receiver = s_parameter(c, def, 0, "")
+                    if c.tree[a] == P_MEMBER and s_word(c, receiver) == "self" and c.out.borrows[receiver] == 2:
+                        s_mode(c, n, 2)
+                        if s_mutate(c, s_left(c, a)):
+                            changed = true
+                    let args = s_args(c, n)
+                    for i in 0..args.len():
+                        let arg = args[i]
+                        let id = s_place(c, arg)
+                        if c.out.borrows[arg] == 2 and s_mutate(c, arg):
+                            changed = true
+                        if id > 0:
+                            for j in 0..i:
+                                let other = args[j]
+                                if s_place(c, other) == id and (c.out.borrows[arg] == 2 or c.out.borrows[other] == 2):
+                                    s_error(c, arg, "conflicting argument borrows")
+            n = n + P_WIDTH
+
+
+### Keep references to the enclosing function's type and constant parameters
+### symbolic until a concrete instance of that function becomes reachable.
+fn s_dependent(c: SContext, site: Int, ty: String) -> Bool:
+    if ty == "":
+        return false
+    let id = s_symbol(c, site, ty)
+    if c.tree[id] == P_GENERIC:
+        return true
+    for part in s_parts(ty):
+        if s_dependent(c, site, part):
+            return true
+    return false
+
+fn s_target(info: Semantic, node: Int, substitutions: Map[String, String]) -> String:
+    let raw = info.targets[node]
+    if not raw.contains("["):
+        return raw
+    let bytes = raw.bytes()
+    var depth = 0
+    for i in 0..bytes.len():
+        if bytes[i] == 91:
+            depth = depth + 1
+        elif bytes[i] == 93:
+            depth = depth - 1
+        elif bytes[i] == 46 and depth == 0:
+            let owner = s_apply(raw[:i], substitutions, 16)
+            let method = s_apply(raw[i + 1:], substitutions, 16)
+            return owner + "." + method
+    return s_apply(raw, substitutions, 16)
+
+fn s_nested_instance(c: SContext, node: Int, outer: Map[String, String]):
+    let raw = c.out.targets[node]
+    let name = s_target(c.out, node, outer)
+    if name == raw or not s_concrete(name) or s_get(c.emitted, name) != 0:
+        return
+    if name.byte_len() > 4096 or c.out.instances.len() >= 4096:
+        s_error(c, node, "generic expansion limit exceeded")
+        return
+    let def = c.out.symbols[node]
+    if def == 0:
+        return
+    match c.out.substitutions.get(raw):
+        case Some(template):
+            let concrete: Map[String, String] = Map.new()
+            let keys = s_generic(c, def)
+            for key in s_generic(c, c.parent[def]):
+                keys.push(key)
+            keys.push("Self")
+            for key in keys:
+                let arg = s_lookup(template, key)
+                if arg != "":
+                    concrete.insert(key, s_apply(arg, outer, 16))
+            c.out.definitions.insert(name, def)
+            c.out.substitutions.insert(name, concrete)
+            s_instance(c, name)
+        case none:
+            return
+
+fn s_expand_body(c: SContext, node: Int, vars: Map[String, String]):
+    if node == 0 or c.tree[node] == P_FN:
+        return
+    if c.out.targets[node] != "":
+        s_nested_instance(c, node, vars)
+    var child = s_left(c, node)
+    while child != 0:
+        s_expand_body(c, child, vars)
+        child = s_next(c, child)
+
+### The instance list doubles as a work queue. Deduplication before enqueue
+### ensures direct and mutual recursion terminate for a finite set of types.
+fn s_expand_instances(c: SContext):
+    var i = 0
+    while i < c.out.instances.len():
+        let name = c.out.instances[i]
+        i = i + 1
+        let def = s_get(c.out.definitions, name)
+        if c.tree[def] == P_FN:
+            match c.out.substitutions.get(name):
+                case Some(vars):
+                    s_expand_body(c, s_find(c, def, P_BLOCK), vars)
+                case none:
+                    continue

@@ -1,0 +1,70 @@
+import std.fs as fs
+import std.str as strings
+from std.collections import Set, Deque, PriorityQueue
+from std.test import assert, assert_eq, assert_near
+
+macro count(items) = len(items)
+
+fn exercise(path: String) -> Result[Int, String]:
+    fs.write_text(path, "青  4\r\n白  9\n")?
+    fs.append_text(path, "青 -2")?
+    lines = fs.read_lines(path)?
+    let unique: Set[String] = Set.new()
+    let counts: Map[String, Int] = Map.new()
+    let q = Deque[Int].new()
+    let heap = PriorityQueue[Int].new()
+    assert_eq(len(unique) + len(counts) + len(q) + len(heap), 0)
+    for line in lines:
+        fields = line.split_whitespace()
+        key = fields[0]
+        value = fields[1].parse_int()?
+        unique.add(key)
+        match counts.get(key):
+            case Some(previous):
+                counts.insert(key, previous + value)
+            case none:
+                counts.insert(key, value)
+        q.push_back(value)
+        heap.push(value)
+    assert_eq(unique.len(), 2)
+    assert_eq(count!(unique), 2)
+    assert_eq(counts.values().len(), 2)
+    match counts["青"]:
+        case Some(total):
+            assert_eq(total, 2)
+        case none:
+            assert(false)
+    assert_near(strings.parse_float(" 1.25e2 ")?, 125.0, 0.0)
+    match strings.parse_int("42x"):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(_):
+            assert(false)
+    var answer = 0
+    while q.len() > 0:
+        match q.pop_front():
+            case Some(value):
+                if value < 0:
+                    continue
+                answer = answer + value
+            case none:
+                break
+    loop:
+        match heap.pop():
+            case Some(value):
+                answer = answer + value
+            case none:
+                break
+    return Ok(answer)
+
+fn main():
+    try:
+        base = fs.make_temp_dir()?
+        file = fs.join(base, "记录.txt")
+        defer:
+            fs.remove_file(file)
+            fs.remove_dir(base)
+        println(exercise(file)?)
+    catch error:
+        print(error)
+        assert(false)

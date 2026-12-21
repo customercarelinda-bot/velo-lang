@@ -1,0 +1,11 @@
+from greetings import greet
+from std.test import assert_eq
+
+pub fn welcome(name: String) -> String:
+    if name == "":
+        return greet("Velo")
+    return greet(name)
+
+@test
+fn default_name():
+    assert_eq(welcome(""), "Hello, Velo!")

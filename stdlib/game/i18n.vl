@@ -1,0 +1,16 @@
+### Replace the current catalog from a UTF-8 key,value CSV asset. Failure keeps the previous language.
+@extern("velo_game_i18n_load")
+pub fn load(path: String) -> Bool
+
+### Translate a message. An unknown key is displayed verbatim.
+### ```velo @test
+### import std.game.i18n
+### from std.test import assert_eq
+### assert_eq(i18n.tr("missing.key"), "missing.key")
+### ```
+@extern("velo_game_i18n_tr")
+pub fn tr(key: String) -> String
+
+### The latest load failure, or an empty string after a successful switch.
+@extern("velo_game_i18n_error")
+pub fn last_error() -> String

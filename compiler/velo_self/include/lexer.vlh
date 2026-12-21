@@ -1,0 +1,6 @@
+### A token index addresses all six columns. Source extents are half-open UTF-8 byte ranges.
+class Lexed
+
+### Numeric kinds 0..48 follow TokenKind. 100..145 encode reserved words,
+### 200..212 contextual identifiers. Only string-like tokens carry decoded text.
+fn lex(source: String) -> Lexed

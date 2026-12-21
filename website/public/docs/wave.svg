@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="240" viewBox="0 0 460 240" fill="none">
+  <defs>
+    <linearGradient id="g" x2="1" y2=".3">
+      <stop stop-color="#8caeff" stop-opacity="0"/><stop offset=".46" stop-color="#2666eb"/>
+      <stop offset="1" stop-color="#08c6e5"/>
+    </linearGradient>
+    <linearGradient id="b" x2="1" y2=".4">
+      <stop stop-color="#376fee"/><stop offset=".93" stop-color="#60ddf6"/>
+    </linearGradient>
+    <pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#84b3ed" opacity=".38"/>
+    </pattern>
+    <linearGradient id="fade"><stop stop-color="black"/><stop offset=".45" stop-color="white"/></linearGradient>
+    <mask id="mask"><rect width="460" height="240" fill="url(#fade)"/></mask>
+    <path id="v" d="M-20 33C129 38 129 210 220 210S312-14 489-14"/>
+    <g id="r"><use href="#v"/><use href="#v" y="5"/><use href="#v" y="10"/><use href="#v" y="15"/><use href="#v" y="20"/></g>
+  </defs>
+  <rect width="460" height="240" fill="url(#dots)" mask="url(#mask)"/>
+  <g stroke="url(#g)" stroke-width="1.05" opacity=".44" transform="translate(0 -66)">
+    <use href="#r"/><use href="#r" y="25"/><use href="#r" y="50"/><use href="#r" y="75"/><use href="#r" y="100"/>
+  </g>
+  <path d="M113 51c47-7 65 4 90 43l28 43-29 37-58-89c-8-13-16-24-31-34" fill="url(#b)"/>
+  <path d="m175 133 31 4 15 23-19 14Z" fill="#104ace"/>
+  <path d="M167 192c52-1 80-151 163-151h44C307 72 272 194 222 194Z" fill="#ffba27"/>
+  <path d="M250 151c21-38 66-110 124-110C307 72 272 194 222 194c8-4 17-20 28-43" fill="#f19310"/>
+  <path d="M160 217h121M232 18h44M94 97h33M340 103h40" stroke="#2973eb" stroke-opacity=".6" stroke-dasharray="3 5"/>
+  <circle cx="320" cy="169" r="5" fill="#2072fa"/><circle cx="157" cy="29" r="3" fill="#f0b31f"/>
+</svg>

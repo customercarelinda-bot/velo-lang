@@ -1,0 +1,141 @@
+### TCP and UDP use UTF-8 text by default. Binary TCP operations use Vec[Int]
+### with elements between 0 and 255. Errors propagate as Result[T, String].
+@extern("velo_std_tcp_listen")
+pub fn tcp_listen(host: String, port: Int) -> Result[std.net.TcpListener, String]
+
+@extern("velo_std_tcp_connect")
+pub fn tcp_connect(host: String, port: Int) -> Result[std.net.TcpStream, String]
+
+@extern("velo_std_tcp_connect")
+pub fn connect(host: String, port: UInt) -> Result[std.net.TcpStream, String]
+
+@extern("velo_std_tcp_accept")
+fn accept_stream(listener: std.net.TcpListener) -> Result[std.net.TcpStream, String]
+
+@extern("velo_std_tcp_port")
+fn listener_port(listener: std.net.TcpListener) -> Int
+
+@extern("velo_std_tcp_peer")
+fn peer_addr(stream: std.net.TcpStream) -> Result[String, String]
+
+@extern("velo_std_tcp_send")
+fn send_text(stream: std.net.TcpStream, data: String) -> Result[Int, String]
+
+@extern("velo_std_tcp_read")
+fn read_text(stream: std.net.TcpStream, limit: Int, exact: Bool) -> Result[String, String]
+
+@extern("velo_std_tcp_send_bytes")
+fn send_binary(stream: std.net.TcpStream, data: Vec[Int]) -> Result[Int, String]
+
+@extern("velo_std_tcp_recv_bytes")
+fn recv_binary(stream: std.net.TcpStream, limit: Int) -> Result[Vec[Int], String]
+
+@extern("velo_std_tcp_close")
+fn close_stream(stream: std.net.TcpStream) -> Result[Bool, String]
+
+impl std.net.TcpListener:
+    pub fn bind(host: String, port: Int) -> Result[Self, String]:
+        return tcp_listen(host, port)
+
+    pub fn port(ref self) -> Int:
+        return listener_port(self)
+
+    pub fn accept(ref self) -> Result[std.net.TcpStream, String]:
+        return accept_stream(self)
+
+impl std.net.TcpStream:
+    pub fn connect(host: String, port: Int) -> Result[Self, String]:
+        return tcp_connect(host, port)
+
+    pub fn peer(ref self) -> Result[String, String]:
+        return peer_addr(self)
+
+    pub fn send(ref self, data: String) -> Result[Int, String]:
+        return send_text(self, data)
+
+    ### Read at most limit bytes. For arbitrary UTF-8 boundaries use recv_bytes.
+    pub fn recv(ref self, limit: Int) -> Result[String, String]:
+        return read_text(self, limit, false)
+
+    pub fn read_exact(ref self, count: Int) -> Result[String, String]:
+        return read_text(self, count, true)
+
+    pub fn send_bytes(ref self, data: Vec[Int]) -> Result[Int, String]:
+        return send_binary(self, data)
+
+    pub fn recv_bytes(ref self, limit: Int) -> Result[Vec[Int], String]:
+        return recv_binary(self, limit)
+
+    pub fn close(ref self) -> Result[Bool, String]:
+        return close_stream(self)
+
+pub struct Datagram:
+    pub peer: String
+    pub data: String
+
+@extern("velo_std_udp_bind")
+pub fn udp_bind(host: String, port: Int) -> Result[std.net.UdpSocket, String]
+
+@extern("velo_std_udp_address")
+fn udp_address(socket: std.net.UdpSocket) -> String
+
+@extern("velo_std_udp_send")
+fn send_datagram(socket: std.net.UdpSocket, peer: String, data: String) -> Result[Int, String]
+
+@extern("velo_std_udp_recv")
+fn recv_datagram(socket: std.net.UdpSocket) -> Result[Vec[String], String]
+
+impl std.net.UdpSocket:
+    pub fn bind(host: String, port: Int) -> Result[Self, String]:
+        return udp_bind(host, port)
+
+    pub fn address(ref self) -> String:
+        return udp_address(self)
+
+    pub fn send_to(ref self, peer: String, data: String) -> Result[Int, String]:
+        return send_datagram(self, peer, data)
+
+    pub fn recv_from(ref self) -> Result[Datagram, String]:
+        let parts = recv_datagram(self)?
+        return Ok(Datagram(parts[0], parts[1]))
+
+### The HTTP helpers serve one request per TCP connection.
+pub struct HttpRequest:
+    pub method: String
+    pub path: String
+    pub body: String
+
+pub struct HttpResponse:
+    pub status: Int
+    pub body: String
+
+@extern("velo_std_http_request")
+fn request_parts(method: String, url: String, body: String) -> Result[Vec[String], String]
+
+@extern("velo_std_http_status")
+fn status_code(text: String) -> Int
+
+@extern("velo_std_http_read")
+fn read_request(stream: std.net.TcpStream) -> Result[Vec[String], String]
+
+@extern("velo_std_http_reply")
+fn write_response(stream: std.net.TcpStream, status: Int, body: String, head: Bool) -> Result[Int, String]
+
+pub fn http_request(method: String, url: String, body: String) -> Result[HttpResponse, String]:
+    let parts = request_parts(method, url, body)?
+    return Ok(HttpResponse(status_code(parts[0]), parts[1]))
+
+pub fn http_get(url: String) -> Result[String, String]:
+    let response = http_request("GET", url, "")?
+    return Ok(response.body)
+
+pub fn http_post(url: String, body: String) -> Result[String, String]:
+    let response = http_request("POST", url, body)?
+    return Ok(response.body)
+
+pub fn http_serve_once(listener: std.net.TcpListener, handler: fn(HttpRequest) -> HttpResponse) -> Result[Int, String]:
+    let stream = listener.accept()?
+    let parts = read_request(stream)?
+    let request = HttpRequest(parts[0], parts[1], parts[2])
+    let response = handler(request)
+    return write_response(stream, response.status, response.body, request.method == "HEAD")

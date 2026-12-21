@@ -1,0 +1,42 @@
+from std.game import Window, Camera, SceneManager, input, time, Mouse
+from std.test import assert
+
+fn session(name: String):
+    let window = Window.open(name, width: 440, height: 280, fps: 60, vsync: false)
+    defer:
+        window.close()
+    let scenes = SceneManager.new()
+    scenes.push("menu")
+    scenes.push("paused")
+    scenes.pop()
+    assert(window.scenes().current() == "menu")
+    time.scale = 0.0
+    var frames = 0
+    var ticks = 0
+    while window.next_frame():
+        while window.poll_event():
+            let event = window.event()
+            assert(event.kind > 0)
+        if frames < 3:
+            assert(time.dt() == 0.0)
+            assert(not window.fixed_step())
+        if frames == 2:
+            time.scale = 1.0
+        while window.fixed_step():
+            ticks = ticks + 1
+        let canvas = window.canvas()
+        let cam = Camera.new(zoom: 2.0)
+        let point = input.mouse_world(cam)
+        canvas.clear(0.15, 0.24, 0.42)
+        window.set_title(f"{name} | {time.fps()} FPS | x={point.x}")
+        window.present()
+        frames = frames + 1
+        if frames == 24:
+            assert(ticks > 0)
+            break
+    assert(frames == 24)
+
+fn main():
+    session("First")
+    session("Second")
+    println("explicit ok")

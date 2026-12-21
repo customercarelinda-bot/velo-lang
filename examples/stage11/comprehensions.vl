@@ -1,0 +1,30 @@
+fn square(x: Int) -> Int:
+    return x * x
+
+fn main():
+    let n = 5
+    let zeros = [0] * n
+    let evens = [square(x) for x in 0..n if x % 2 == 0]
+    print(zeros.len())
+    print(evens[2])
+
+    let rows = [[] for _ in 0..=n]
+    rows[0].push(42)
+    print(rows[0][0])
+    print(rows[1].len())
+
+    let items = [("first", 1), ("second", 2), ("first", 3)]
+    let scores = {k: v for (k, v) in items}
+    print(scores.len())
+    match scores["first"]:
+        case Some(score):
+            print(score)
+        case none:
+            print("missing")
+
+    var total = 0
+    for i in 0..=n:
+        if i == 1:
+            continue
+        total = total + i
+    print(total)

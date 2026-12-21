@@ -1,0 +1,59 @@
+import std.fs as fs
+from std.io import BufferedWriter, BufferedReader
+from std.test import assert, assert_eq
+
+fn check_stream(path: String) -> Result[String, String]:
+    let out = BufferedWriter.create(path)?
+    out.writeln("line")?
+    out.flush()?
+    let reader = BufferedReader.open(path)?
+    let lines = reader.lines()?
+    return Ok(lines[0])
+
+fn main():
+    try:
+        let base = fs.make_temp_dir()?
+        let sub = fs.join(base, "data")
+        let file = fs.join(sub, "文字.txt")
+        defer:
+            fs.remove_file(file)
+            fs.remove_dir(sub)
+            fs.remove_dir(base)
+        fs.create_dir_all(sub)?
+        assert(fs.is_dir(sub))
+        assert_eq(fs.filename(file), "文字.txt")
+        assert_eq(fs.extension(file), "txt")
+        assert_eq(fs.parent(file), sub)
+        fs.write_text(file, "one\r\n")?
+        fs.append_text(file, "two")?
+        assert(fs.is_file(file))
+        let lines = fs.read_lines(file)?
+        assert_eq(lines.len(), 2)
+        assert_eq(lines[1], "two")
+        fs.write_lines(file, ["A", "", "测试"])?
+        assert_eq(fs.read_text(file)?, "A\n\n测试\n")
+        let top = fs.list_dir(base)?
+        let all = fs.walk(base)?
+        assert_eq(top.len(), 1)
+        assert_eq(top[0], sub)
+        assert_eq(all.len(), 2)
+        assert_eq(all[1], file)
+        fs.write_bytes(file, [0, 255, 42])?
+        match fs.write_bytes(file, [256]):
+            case Err(message):
+                assert(message != "")
+            case Ok(_):
+                assert(false)
+        let bytes = fs.read_bytes(file)?
+        assert_eq(bytes.len(), 3)
+        assert_eq(bytes[1], 255)
+        assert_eq(check_stream(file)?, "line")
+        match fs.read_text(fs.join(base, "missing")):
+            case Err(message):
+                assert(message != "")
+            case Ok(_):
+                assert(false)
+    catch message:
+        print(message)
+        assert(false)
+    print("std.fs ok")

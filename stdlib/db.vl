@@ -1,0 +1,65 @@
+from std.json import ToJson, dumps
+
+@extern("velo_std_db_open")
+fn db_open(path: String) -> LocalDb
+@extern("velo_std_db_try_open")
+fn db_try_open(path: String) -> Result[LocalDb, String]
+@extern("velo_std_db_begin")
+fn db_begin(db: LocalDb) -> Result[Unit, String]
+@extern("velo_std_db_commit")
+fn db_commit(db: LocalDb) -> Result[Unit, String]
+@extern("velo_std_db_rollback")
+fn db_rollback(db: LocalDb) -> Result[Unit, String]
+@extern("velo_std_db_put")
+fn db_put(db: LocalDb, table: String, key: String, value: String) -> Result[Unit, String]
+@extern("velo_std_db_get")
+fn db_get(db: LocalDb, table: String, key: String) -> Result[Option[String], String]
+@extern("velo_std_db_delete")
+fn db_delete(db: LocalDb, table: String, key: String) -> Result[Bool, String]
+@extern("velo_std_db_query")
+fn db_query(db: LocalDb, table: String, field: String, op: String, value: String) -> Result[Vec[String], String]
+@extern("velo_std_db_close")
+fn db_close(db: LocalDb) -> Result[Unit, String]
+
+### Local redb database. Tables are created on first write.
+impl LocalDb:
+    ### Open or create a database. Use try_open for recoverable file errors.
+    pub fn open(path: String) -> Self:
+        return db_open(path)
+
+    pub fn try_open(path: String) -> Result[LocalDb, String]:
+        return db_try_open(path)
+
+    ### Start one transaction across all tables. All aliases share this transaction.
+    ### Reads see pending writes. Outside a transaction each write commits immediately.
+    pub fn begin(ref self) -> Result[Unit, String]:
+        return db_begin(self)
+
+    pub fn commit(ref self) -> Result[Unit, String]:
+        return db_commit(self)
+
+    pub fn rollback(ref self) -> Result[Unit, String]:
+        return db_rollback(self)
+
+    pub fn put(ref self, table: String, key: String, value: String) -> Result[Unit, String]:
+        return db_put(self, table, key, value)
+
+    pub fn put_json[T](ref self, table: String, key: String, value: T) -> Result[Unit, String] where T: ToJson:
+        return db_put(self, table, key, dumps(value))
+
+    ### Missing tables and keys return none. Empty strings are preserved.
+    pub fn get(ref self, table: String, key: String) -> Result[Option[String], String]:
+        return db_get(self, table, key)
+
+    ### Returns true if the key existed.
+    pub fn delete(ref self, table: String, key: String) -> Result[Bool, String]:
+        return db_delete(self, table, key)
+
+    ### Return matching keys in key order. Use a field name or a JSON pointer.
+    ### Operators are ==, !=, <, <=, >, >=. Non-JSON rows and absent fields are skipped.
+    pub fn query[T](ref self, table: String, field: String, op: String, value: T) -> Result[Vec[String], String] where T: ToJson:
+        return db_query(self, table, field, op, dumps(value))
+
+    ### Abort any pending transaction and release the file for reopening.
+    pub fn close(ref self) -> Result[Unit, String]:
+        return db_close(self)

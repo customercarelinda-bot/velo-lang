@@ -1,0 +1,74 @@
+### Arena record layout, in Int slots. Zero is the null node.
+### [tag, first, end, pivot, child, sibling, flags, tail]
+### Token ranges are half-open. 'tail' is the last child, not a second parent.
+const P_WIDTH: Int = 8
+const P_MODULE: Int = 1
+const P_BLOCK: Int = 2
+const P_FN: Int = 3
+const P_GENERIC: Int = 4
+const P_PARAM: Int = 5
+const P_TYPE: Int = 6
+const P_STRUCT: Int = 7
+const P_CLASS: Int = 8
+const P_ENUM: Int = 9
+const P_TRAIT: Int = 10
+const P_IMPL: Int = 11
+const P_ALIAS: Int = 12
+const P_IMPORT: Int = 13
+const P_INCLUDE: Int = 14
+const P_MACRO: Int = 15
+const P_FIELD: Int = 16
+const P_VARIANT: Int = 17
+const P_MOD: Int = 18
+const P_BOUND: Int = 19
+const P_BIND: Int = 20
+const P_ASSIGN: Int = 21
+const P_EXPRESSION: Int = 22
+const P_RETURN: Int = 23
+const P_YIELD: Int = 24
+const P_RAISE: Int = 25
+const P_DEFER: Int = 26
+const P_BREAK: Int = 27
+const P_CONTINUE: Int = 28
+const P_IF: Int = 29
+const P_ELIF: Int = 30
+const P_ELSE: Int = 31
+const P_WHILE: Int = 32
+const P_LOOP: Int = 33
+const P_FOR: Int = 34
+const P_MATCH: Int = 35
+const P_CASE: Int = 36
+const P_TRY: Int = 37
+const P_CATCH: Int = 38
+const P_UNSAFE: Int = 39
+const P_REGION: Int = 40
+const P_COMPTIME: Int = 41
+const P_NAME: Int = 50
+const P_LITERAL: Int = 51
+const P_UNARY: Int = 52
+const P_BINARY: Int = 53
+const P_CALL: Int = 54
+const P_ARG: Int = 55
+const P_MEMBER: Int = 56
+const P_INDEX: Int = 57
+const P_SLICE: Int = 58
+const P_TUPLE: Int = 59
+const P_LIST: Int = 60
+const P_DICT: Int = 61
+const P_PAIR: Int = 62
+const P_LAMBDA: Int = 63
+const P_FSTRING: Int = 64
+const P_COMPREHENSION: Int = 65
+const P_PROPAGATE: Int = 66
+const P_GROUP: Int = 67
+const P_MACRO_CALL: Int = 68
+const P_SPECIALIZE: Int = 69
+
+@noarc
+fn p_node(mut pool: Vec[Int], tag: Int, first: Int, pivot: Int) -> Int
+
+@noarc
+fn p_link(mut pool: Vec[Int], parent: Int, child: Int)
+
+@noarc
+fn p_end(mut pool: Vec[Int], node: Int) -> Int

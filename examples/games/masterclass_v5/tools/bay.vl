@@ -1,0 +1,21 @@
+from std.game import Window, SpriteSheet, Key, input
+
+fn main():
+    let w = Window.open("Flight Check", width: 960, height: 540, fps: 60)
+    defer:
+        w.close()
+    let g = w.canvas()
+    let sheet = SpriteSheet.grid("assets/sky.png", 2, 1)
+    var frames = 0
+    while w.next_frame():
+        if input.pressed(Key.Escape):
+            return
+        g.clear_color(0x080F27FF)
+        g.frame(sheet, 0, 448.0, 376.0, 64.0, 64.0)
+        g.frame(sheet, 1, 448.0, 68.0, 64.0, 64.0)
+        g.text("飞行检查    /    1   2   3", 372.0, 258.0, 20.0)
+        w.present()
+        frames = frames + 1
+        if frames == 120:
+            print(f"frames {frames}")
+            break

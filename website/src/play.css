@@ -1,0 +1,80 @@
+body[data-page=play]{background:radial-gradient(ellipse at 14% 6%,#0e2850 0%,transparent 39%),var(--night)}
+.gallery{padding-top:clamp(26px,4vw,58px);padding-bottom:76px}
+.gallery-head,.source-head,.next-lesson{display:flex;align-items:center;gap:20px;justify-content:space-between}
+.gallery-head{margin-bottom:29px}
+.gallery-head .eyebrow{margin-bottom:6px}
+.live{width:7px;height:7px;background:#42f5bd;box-shadow:0 0 12px #42f5bd9c;border-radius:50%}
+.gallery h1{font-size:clamp(34px,3.6vw,56px);letter-spacing:-.045em;line-height:1.24}
+.gallery h1 span{color:var(--cyan)}
+.gallery .button{font-size:14px;height:44px;padding:0 17px}
+.arcade{display:grid;grid-template-columns:minmax(0,1fr) 302px;gap:32px;align-items:start}
+.stage-column{min-width:0}
+.game-download:not([hidden]){display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px;font-size:13px;color:#a9bcd5}
+.game-download>span{display:flex;align-items:center;gap:7px}
+.game-digest{color:var(--cyan)}
+.game-digest:hover{text-decoration:underline}
+#source-note{font-size:14px;color:#a9bcd5;line-height:1.8;margin:-4px 0 18px}
+.machine{background:#0a1323;overflow:hidden;border-radius:16px;box-shadow:0 25px 54px #02081560;outline:1px solid #35506e}
+#player{display:block;width:100%;border:0;height:calc(56.25cqw + 48px)}
+.machine{container-type:inline-size}
+#selection{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#selection a{display:flex;flex-direction:column;gap:6px;border-radius:10px;padding:7px;color:#d2def0;border:1px solid #24334b;background:#0e192b;transition:background .2s,border-color .2s}
+#selection a:hover{border-color:#75ccef}
+#selection [aria-current=true]{background:#102d43;color:white;border-color:#45d9fe}
+#selection img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:5px}
+#selection b,#selection small{display:block;padding-inline:4px}
+#selection b{font-size:15px;letter-spacing:.03em}
+#selection small{font-size:12px;letter-spacing:.02em;color:#9cb5d6}
+.instructions{padding:22px 4px 0}
+.instructions h2{font-size:28px}
+.instructions .eyebrow{margin:0 0 6px}
+.instructions p,.next-lesson p{font-size:14px;line-height:1.9;color:#a9bcd5;margin-top:9px}
+#bindings{margin:13px 0 0;border-top:1px solid #283854;padding-top:10px}
+#bindings div{display:flex;justify-content:space-between;align-items:center;font-size:13px;line-height:1.8;padding:4px 0}
+#bindings dt{background:#152137;padding:0 8px;border:1px solid #344661;border-radius:5px}
+#bindings dd{margin:0;color:#a9bcd5}
+.game-source{margin-top:50px}
+.gallery .codeblock pre{max-height:530px;display:block;overscroll-behavior:auto;padding:22px;font-size:14px}
+.gallery .codebar{height:54px;padding:0 20px;border-bottom:1px solid var(--edge)}
+.gallery .codebar div{display:flex;gap:20px;height:100%}
+.gallery .codebar button{height:100%}
+.gallery [aria-pressed=true]{color:var(--cyan);box-shadow:0 2px var(--cyan)}
+.gallery .codebar button:hover{color:white}
+.source-head{margin-bottom:20px}
+.source-head .eyebrow{margin-bottom:6px}
+.source-head h2,.next-lesson h2{font-size:26px}
+.next-lesson{margin-top:44px;padding:32px;border:1px solid #283f5c;border-radius:16px;background:linear-gradient(120deg,#0d192c,#102b47)}
+@media(max-width:1050px){
+  .arcade{grid-template-columns:minmax(0,1fr);gap:20px}
+  #selection{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .instructions{display:grid;grid-template-columns:1fr 40%;gap:0 30px;padding-top:22px}
+  #bindings{grid-column:2;grid-row:1/4;margin:0;padding:0;border:none}
+  .instructions p{margin-top:4px}
+}
+@media(max-width:700px){
+  .gallery-head{margin-bottom:21px;gap:8px}
+  .gallery-head .button{height:auto;font-size:13px;border:0;background:none;padding:0;gap:4px;color:var(--cyan)}
+  .gallery h1{font-size:clamp(23px,5.7vw,32px)}
+  .gallery .eyebrow{font-size:10px}
+  .gallery-head .button svg{display:none}
+  .arcade{gap:15px}
+  .game-download:not([hidden]){gap:10px;font-size:12px;margin:12px 0 4px}
+  .game-download .button.main{width:100%;height:42px}
+  .game-download .game-digest{margin-left:auto}
+  #selection{gap:7px}
+  #selection a{flex-direction:column;padding:5px;gap:5px}
+  #selection img{width:100%}
+  #selection b{font-size:clamp(11px,3vw,13px);padding:0;font-weight:500;text-align:center}
+  #selection small{display:none}
+  .instructions{display:block;padding:23px 0 0}
+  #bindings{margin-top:10px}
+  .source-head h2,.next-lesson h2{font-size:20px}
+  .source-head{gap:8px}
+  .source-head a.button{font-size:12px;padding:0 10px;gap:6px}
+  .source-head a svg{width:15px}
+  .game-source{margin-top:30px}
+  .gallery .codebar{padding:0 12px;font-size:12px}
+  .gallery .codebar div{gap:12px}
+  .gallery .codeblock pre{padding:14px;font-size:12px}
+  .next-lesson{flex-direction:column;align-items:start;padding:21px}
+}

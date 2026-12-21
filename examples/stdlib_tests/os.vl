@@ -1,0 +1,22 @@
+import std.os as os
+from std.test import assert, assert_eq
+
+fn main():
+    assert(os.pid() > 0)
+    assert(os.platform() != "")
+    assert(os.arch() != "")
+    assert(os.temp_dir() != "")
+    let path = os.path_join("a", "b")
+    assert_eq(path, "a" + os.separator() + "b")
+    assert_eq(os.env_or("VELO_TEST_MISSING_93CECF37", "fallback"), "fallback")
+    match os.getenv("PATH"):
+        case Some(path):
+            assert(path != "")
+        case none:
+            assert_eq(os.env_or("PATH", "missing"), "missing")
+    match os.cwd():
+        case Ok(directory):
+            assert(directory != "")
+        case Err(_):
+            assert(false)
+    print("std.os ok")

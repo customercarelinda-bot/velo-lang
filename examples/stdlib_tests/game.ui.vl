@@ -1,0 +1,15 @@
+import std.game.ui as ui
+from std.test import assert
+
+fn main():
+    ui.panel(10, 10, 360, 400)
+    assert(not ui.button("开始游戏", 28, 22, 160, 48))
+    ui.health_bar(28, 92, 260, 12, 100, 100, 0x66E6CEFF)
+    ui.health_bar(28, 92, 260, 12, 64, 100, 0x66E6CEFF)
+    assert(ui.slider("音量", 28, 115, 260, 0.5) == 0.5)
+    assert(ui.checkbox("显示碰撞体", 28, 176, true))
+    assert(not ui.dialog_box("港口就绪", 28, 212, 260, 68))
+    assert(ui.dialog_box("港口就绪", 28, 212, 260, 68, cps: 0))
+    axis = ui.joystick(84, 341)
+    assert(axis.x == 0.0 and axis.y == 0.0)
+    println("std.game.ui ok")

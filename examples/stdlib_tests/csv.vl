@@ -1,0 +1,65 @@
+import std.csv
+import std.fs
+from std.test import assert, assert_eq, assert_near
+
+struct Monster:
+    name: String
+    hp: Int
+    speed: Float
+    boss: Bool
+    id: UInt
+
+@test
+fn csv_records():
+    try:
+        let dir = fs.make_temp_dir()?
+        let path = fs.join(dir, "怪物.csv")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(dir)
+        let rows = [["hp", "name", "boss", "speed", "备注", "id"],
+                    ["36", "雪,狐", "0", "1.25", "a\"b\nc", "9"],
+                    ["98", "巨龙", "TRUE", "3.5", "", "21"]]
+        csv.write(path, rows)
+        let table = csv.read(path)
+        assert_eq(table.len(), 2)
+        assert_eq(table.headers()[1], "name")
+        assert_eq(table.get(0, "备注"), "a\"b\nc")
+        assert_eq(table.column("name")[0], "雪,狐")
+        assert_eq(table.row(1)[1], "巨龙")
+        assert_eq(table.int_at(1, "hp"), 98)
+        assert(table.uint_at(0, "hp") == 36)
+        assert_near(table.float_at(1, "speed"), 3.5, 0.0)
+        assert(not table.bool_at(0, "boss"))
+        let monsters = csv.read_as[Monster](path)
+        assert_eq(monsters.len(), 2)
+        assert_eq(monsters[0].name, "雪,狐")
+        assert_eq(monsters[1].hp, 98)
+        assert_near(monsters[0].speed, 1.25, 0.0)
+        assert(monsters[1].boss)
+        assert(monsters[1].id == 21)
+        match table.try_get(0, "unknown"):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+        match csv.try_write(path, [["a", "b"], ["ragged"]]):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+        let original = csv.try_read(path)?
+        assert_eq(original.try_get(1, "name")?, "巨龙")
+        fs.write_text(path, "a,a\n1,2\n")?
+        match csv.try_read(path):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn main():
+    csv_records()
+    print("std.csv ok")

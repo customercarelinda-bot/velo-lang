@@ -1,0 +1,472 @@
+include <backend/scan.vlh>
+
+# Compact input for the shared numeric Pratt parser. Symbol identity uses
+# byte equality even on hash collisions. Names 1..59 are the lexer keywords.
+class NSource:
+    pub kinds_n: Vec[Int]
+    pub words_n: Vec[Int]
+    pub names_n: Vec[Vec[Int]]
+    pub buckets_n: Vec[Int]
+    pub links_n: Vec[Int]
+    pub paths_n: Vec[Vec[Int]]
+    pub files_n: Vec[Vec[Int]]
+    pub file_n: Vec[Int]
+    pub starts_n: Vec[Int]
+    pub tree_n: Vec[Int]
+
+fn n_lists() -> Vec[Vec[Int]]:
+    let result: Vec[Vec[Int]] = Vec.new()
+    return result
+
+fn n_vec() -> Vec[Int]:
+    return Vec[Int].new()
+
+fn n_eq(x: Vec[Int], y: Vec[Int]) -> Bool:
+    if x.len() != y.len():
+        return false
+    for i in 0..x.len():
+        if x[i] != y[i]:
+            return false
+    return true
+
+fn n_copy(x: Vec[Int], lo: Int, hi: Int) -> Vec[Int]:
+    let dst = n_vec()
+    for i in lo..hi:
+        dst.push(x[i])
+    return dst
+
+fn n_join(x: Vec[Int], y: Vec[Int]) -> Vec[Int]:
+    let dst = n_copy(x, 0, x.len())
+    if x.len() > 0 and x[x.len()-1] != 47 and x[x.len()-1] != 92:
+        dst.push(47)
+    for i in 0..y.len():
+        dst.push(y[i])
+    return dst
+
+fn n_parent(path: Vec[Int]) -> Vec[Int]:
+    var i = path.len()
+    while i > 0 and path[i-1] != 47 and path[i-1] != 92:
+        i = i - 1
+    return n_copy(path, 0, i)
+
+fn n_intern(mut u: NSource, b: Vec[Int], lo: Int, hi: Int) -> Int:
+    var h = 0
+    for i in lo..hi:
+        h = (h * 131 + b[i]) % 4093
+    var sym = u.buckets_n[h]
+    while sym > 0:
+        let x = u.names_n[sym]
+        if x.len() == hi - lo:
+            var j = 0
+            while j < x.len() and x[j] == b[lo+j]:
+                j = j + 1
+            if j == x.len():
+                return sym
+        sym = u.links_n[sym]
+    let id = u.names_n.len()
+    u.names_n.push(n_copy(b, lo, hi))
+    let prev = u.buckets_n[h]
+    u.links_n.push(prev)
+    u.buckets_n[h] = id
+    return id
+
+fn n_source() -> NSource:
+    var u = NSource(n_vec(), n_vec(), n_lists(), n_vec(), n_vec(), n_lists(), n_lists(), n_vec(), n_vec(), n_vec())
+    for i in 0..4093:
+        u.buckets_n.push(0)
+    u.names_n.push(n_vec())
+    u.links_n.push(0)
+    let keys = nt_bytes("let var const static if elif else match for in while loop break continue return defer fn await spawn yield lambda struct class enum trait impl type self Self super import from pub mod try raise unsafe ref move true false none and or not is case async where as catch mut include macro comptime region noarc module extern main print new push len alloc nt_bytes nt_read nt_write nt_dir nt_args nt_say nt_exit next_i64 scanner println String Bool next_int ")
+    var lo = 0
+    for i in 0..keys.len():
+        if keys[i] == 32:
+            n_intern(u, keys, lo, i)
+            lo = i + 1
+    return u
+
+fn n_decimal(v: Int) -> Vec[Int]:
+    var q = v
+    let a = n_vec()
+    loop:
+        a.push(48 + q % 10)
+        q = q / 10
+        if q == 0:
+            break
+    let b = n_vec()
+    var i = a.len()
+    while i > 0:
+        i = i - 1
+        b.push(a[i])
+    return b
+
+fn n_append(mut dst: Vec[Int], src: Vec[Int]):
+    for i in 0..src.len():
+        dst.push(src[i])
+
+fn n_error(u: NSource, file: Int, off: Int, message: String):
+    let b = u.files_n[file]
+    var line = 1
+    var start = 0
+    for i in 0..off:
+        if b[i] == 10:
+            line = line + 1
+            start = i + 1
+    var end = start
+    while end < b.len() and b[end] != 10:
+        end = end + 1
+    var report = n_copy(u.paths_n[file], 0, u.paths_n[file].len())
+    report.push(58)
+    n_append(report, n_decimal(line))
+    report.push(58)
+    n_append(report, n_decimal(off - start + 1))
+    report.push(32)
+    n_append(report, nt_bytes(message))
+    nt_say(report)
+    nt_say(n_copy(b, start, end))
+    var mark = n_vec()
+    for i in start..off:
+        if b[i] < 128 or b[i] >= 192:
+            mark.push(32)
+    n_append(mark, nt_bytes("^~~ check the declaration and freestanding subset"))
+    nt_say(mark)
+    nt_exit(1)
+
+fn n_fail(u: NSource, at: Int, message: String):
+    n_error(u, u.file_n[at], u.starts_n[at], message)
+
+fn n_token(u: NSource, file: Int, at: Int, kind: Int, word: Int):
+    u.kinds_n.push(kind)
+    u.words_n.push(word)
+    u.file_n.push(file)
+    u.starts_n.push(at)
+
+# Use a lexical Win32 path key only for comparison. Keep original spelling
+# in diagnostics and OS calls. Paths like ./a/../b must not grow on cycles.
+fn n_path_key(path: Vec[Int]) -> Vec[Int]:
+    var out = n_vec()
+    let parts = n_lists()
+    var index = 0
+    if path.len() > 0 and (path[0] == 47 or path[0] == 92):
+        out.push(47)
+    while index < path.len():
+        let part = n_vec()
+        while index < path.len() and path[index] != 47 and path[index] != 92:
+            var c = path[index]
+            if c >= 65 and c <= 90:
+                c = c + 32
+            part.push(c)
+            index = index + 1
+        index = index + 1
+        if part.len() != 0 and not n_eq(part, [46]):
+            parts.push(part)
+    var parents = 0
+    var keep = n_vec()
+    var i = parts.len()
+    while i > 0:
+        i = i - 1
+        if n_eq(parts[i], [46,46]):
+            parents = parents + 1
+        elif parents > 0:
+            parents = parents - 1
+        else:
+            keep.push(i)
+    for j in 0..parents:
+        n_append(out, [46,46,47])
+    var j = keep.len()
+    while j > 0:
+        j = j - 1
+        n_append(out, parts[keep[j]])
+        out.push(47)
+    return out
+
+fn n_queue(u: NSource, path: Vec[Int], data: Vec[Int]):
+    let key = n_path_key(path)
+    for i in 0..u.paths_n.len():
+        if n_eq(key, n_path_key(u.paths_n[i])):
+            return
+    u.paths_n.push(path)
+    u.files_n.push(data)
+
+fn n_resolve(u: NSource, file: Int, at: Int, key: Vec[Int], dirs: Vec[Vec[Int]], base: Vec[Int], local: Bool):
+    var index = 0
+    if local:
+        index = -1
+    while index < dirs.len():
+        var dir = n_parent(u.paths_n[file])
+        if index >= 0:
+            dir = dirs[index]
+        let path = n_join(dir, key)
+        let body = nt_read(path)
+        if body.len() > 0:
+            n_queue(u, path, body)
+            let stem = n_copy(key, 0, key.len()-1)
+            var impl_path = n_join(dir, stem)
+            var data = nt_read(impl_path)
+            if data.len() == 0:
+                impl_path = n_join(base, stem)
+                data = nt_read(impl_path)
+            if data.len() > 0:
+                n_queue(u, impl_path, data)
+            return
+        index = index + 1
+    n_error(u, file, at, "include not found, add -I dir")
+
+fn n_at(b: Vec[Int], at: Int) -> Int:
+    if at >= b.len():
+        return -1
+    return b[at]
+
+fn n_ident(c: Int) -> Bool:
+    return c == 95 or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c >= 128
+
+fn n_digit(c: Int) -> Int:
+    if c >= 48 and c <= 57:
+        return c - 48
+    if c >= 65 and c <= 70:
+        return c - 55
+    if c >= 97 and c <= 102:
+        return c - 87
+    return 16
+
+fn n_file(u: NSource, file: Int) -> Vec[Int]:
+    return u.files_n[file]
+
+fn n_scan(mut u: NSource, file: Int, dirs: Vec[Vec[Int]], base: Vec[Int]):
+    let b = n_file(u, file)
+    let punct = nt_bytes("()[]{}.")
+    let signs = nt_bytes("+-*/%=")
+    let cfg_yes = nt_bytes("@cfg(feature = \"freestanding\")")
+    let cfg_no = nt_bytes("@cfg(not(feature = \"freestanding\"))")
+    let inc = nt_bytes("include ")
+    var indent = [0]
+    var level = 0
+    var depth = 0
+    var skip = 0
+    var pos = 0
+    while pos < b.len():
+        let line = pos
+        while pos < b.len() and b[pos] != 10:
+            pos = pos + 1
+        var end = pos
+        pos = pos + 1
+        while end > line and (b[end-1] == 13 or b[end-1] == 32):
+            end = end - 1
+        var i = line
+        while i < end and b[i] == 32:
+            i = i + 1
+        if i == end or b[i] == 35:
+            continue
+        if i == line and depth == 0:
+            if skip == 1:
+                if b[i] != 64:
+                    skip = 2
+                continue
+            skip = 0
+            if b[i] == 64:
+                let attr = n_copy(b, i, end)
+                if n_eq(attr, cfg_no):
+                    skip = 1
+                    continue
+                if n_eq(attr, cfg_yes):
+                    continue
+            if end-i >= 10 and n_eq(n_copy(b, i, i+8), inc):
+                var start = i + 8
+                while start < end and b[start] == 32:
+                    start = start + 1
+                var close = start + 1
+                while close < end and b[close] != 34 and b[close] != 62:
+                    close = close + 1
+                if close >= end:
+                    n_error(u, file, i, "malformed include")
+                n_resolve(u, file, i, n_copy(b, start+1, close), dirs, base, b[start] == 34)
+                continue
+        if skip > 0:
+            continue
+        if depth == 0:
+            let width = i - line
+            if width > indent[level]:
+                level = level + 1
+                if level == indent.len():
+                    indent.push(width)
+                else:
+                    indent[level] = width
+                n_token(u, file, i, 15, 0)
+            while width < indent[level]:
+                level = level - 1
+                n_token(u, file, i, 16, 0)
+            if width != indent[level]:
+                n_error(u, file, i, "inconsistent indentation")
+        while i < end:
+            let at = i
+            let c = b[i]
+            i = i + 1
+            let d = n_at(b, i)
+            if c == 35:
+                break
+            if c == 32 or c == 9:
+                continue
+            var kind = 48
+            var word = 0
+            if n_ident(c):
+                while i < end and (n_ident(b[i]) or n_digit(b[i]) < 10):
+                    i = i + 1
+                word = n_intern(u, b, at, i)
+                kind = 0
+                if word <= 46:
+                    kind = 99 + word
+                elif word <= 59:
+                    kind = 153 + word
+            elif n_digit(c) < 10:
+                var radix = 10
+                kind = 2
+                i = at
+                if c == 48 and (d == 120 or d == 98):
+                    i = at + 2
+                    radix = 16
+                    if d == 98:
+                        radix = 2
+                let first = i
+                # Accumulate negatively; abs(i64::MIN) cannot fit into Int.
+                let bottom = -9223372036854775807 - 1
+                while i < end and (b[i] == 95 or n_digit(b[i]) < radix):
+                    if b[i] != 95:
+                        let digit = n_digit(b[i])
+                        if word < (bottom + digit) / radix:
+                            n_error(u, file, at, "integer outside signed 64-bit range")
+                        word = word * radix - digit
+                    i = i + 1
+                if i == first:
+                    n_error(u, file, at, "missing digits")
+                if word != bottom:
+                    word = -word
+            elif c == 34:
+                let value = n_vec()
+                while i < end and b[i] != 34:
+                    var ch = b[i]
+                    if ch == 92:
+                        i = i + 1
+                        ch = n_at(b, i)
+                        if ch == 110:
+                            ch = 10
+                        elif ch == 116:
+                            ch = 9
+                        elif ch == 114:
+                            ch = 13
+                    value.push(ch)
+                    i = i + 1
+                if i >= end:
+                    n_error(u, file, at, "unterminated string")
+                i = i + 1
+                kind = 5
+                word = n_intern(u, value, 0, value.len())
+            elif c == 46 and d == 46:
+                i = i + 1
+                kind = 25
+                if n_at(b, i) == 61:
+                    i = i + 1
+                    kind = 26
+            elif c == 45 and d == 62:
+                i = i + 1
+                kind = 32
+            elif c == 61 and d == 62:
+                i = i + 1
+                kind = 33
+            elif c == 64:
+                kind = 27
+            elif c == 44:
+                kind = 30
+            elif c == 58:
+                kind = 31
+            elif c == 60 or c == 62:
+                kind = 44
+                if c == 62:
+                    kind = 46
+                if d == 61:
+                    i = i + 1
+                    kind = kind + 1
+            elif (c == 61 or c == 33) and d == 61:
+                i = i + 1
+                kind = 42
+                if c == 33:
+                    kind = 43
+            else:
+                for j in 0..punct.len():
+                    if c == punct[j]:
+                        kind = 18 + j
+                        if j < 6:
+                            depth = depth + 1 - 2 * (j % 2)
+                for j in 0..signs.len():
+                    if c == signs[j]:
+                        kind = 36 + j
+            if kind == 48 or depth < 0:
+                n_error(u, file, at, "invalid token")
+            n_token(u, file, at, kind, word)
+        if depth == 0:
+            n_token(u, file, end, 14, 0)
+    while level > 0:
+        n_token(u, file, b.len(), 16, 0)
+        level = level - 1
+    if depth != 0:
+        n_error(u, file, b.len(), "unclosed delimiter")
+
+fn n_load(mut u: NSource, path: Vec[Int], mut dirs: Vec[Vec[Int]]):
+    var entry = n_copy(path, 0, path.len())
+    var base = n_parent(entry)
+    if nt_dir(path):
+        let config = nt_read(n_join(path, nt_bytes("velo.toml")))
+        entry = n_join(path, nt_bytes("src/main.vl"))
+        var i = 0
+        while i < config.len():
+            while i < config.len() and (config[i] == 32 or config[i] == 9):
+                i = i + 1
+            let start = i
+            while i < config.len() and n_ident(config[i]):
+                i = i + 1
+            let key = n_copy(config, start, i)
+            let is_entry = n_eq(key, nt_bytes("entry"))
+            let is_dirs = n_eq(key, nt_bytes("include_dirs"))
+            while i < config.len() and config[i] != 10 and config[i] != 35:
+                if config[i] == 34 or config[i] == 39:
+                    let quote = config[i]
+                    i = i + 1
+                    let lo = i
+                    while i < config.len() and config[i] != quote:
+                        i = i + 1
+                    let val = n_join(path, n_copy(config, lo, i))
+                    if is_entry:
+                        entry = val
+                    if is_dirs:
+                        dirs.push(val)
+                i = i + 1
+            while i < config.len() and config[i] != 10:
+                i = i + 1
+            i = i + 1
+        base = n_join(path, nt_bytes("src"))
+    dirs.push(n_parent(entry))
+    let input = nt_read(entry)
+    if input.len() == 0:
+        nt_say(entry)
+        nt_say(nt_bytes("cannot read entry, specify a nonempty .vl file or project"))
+        nt_exit(1)
+    n_queue(u, entry, input)
+    var id = 0
+    while id < u.files_n.len():
+        n_scan(u, id, dirs, base)
+        id = id + 1
+    n_token(u, 0, input.len(), 17, 0)
+    u.tree_n = n_parse(u.kinds_n)
+    if u.tree_n[0] > 0:
+        n_fail(u, u.tree_n[0] - 1, "syntax error")
+
+@noarc
+fn n_parse(kinds: Vec[Int]) -> Vec[Int]:
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        parse_unit(kinds, nodes, errors, 0)
+        var packed: Vec[Int] = Vec.new()
+        for i in 0..nodes.len():
+            packed.push(nodes[i])
+        if errors.len() > 0:
+            packed[0] = errors[0] + 1
+        return move packed

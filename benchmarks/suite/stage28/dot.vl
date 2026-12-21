@@ -1,0 +1,15 @@
+@inline(never)
+fn inner(a: Vec[f64], b: Vec[f64], n: Int) -> f64:
+    var result = 0.0
+    for i in 0..n:
+        result = result + a[i] * b[i]
+    return result
+
+n, times = scan.i64(2)
+var a = [input_float()] * n
+b = [input_float()] * n
+var total = 0.0
+for j in 0..times:
+    a[j] = a[j] + 1.0
+    total = total + inner(a, b, n)
+println(total)

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070d1a">
+<link rel="icon" href="data:,">
+<title>VeloPlay</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;color:#f4f8ff;background:radial-gradient(ellipse at 40% 10%,#152c4a,transparent 62%),#070d1a;font:15px system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(94vw,1050px,calc((100dvh - 154px)*var(--aspect,1.77778)));min-width:min(320px,100vw)}
+header,footer,button,aside{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between;height:64px}
+strong{font-size:21px;letter-spacing:-.6px}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.logo{width:36px;height:36px;stroke:none}
+#api{font:12px ui-monospace,monospace;color:#8fe8fb}
+#stage{aspect-ratio:var(--aspect,1.77778);position:relative;display:grid;place-items:center;background:#030711;box-shadow:0 25px 72px #02071588;outline:1px solid #84c6ff38;border-radius:18px;overflow:hidden}
+canvas{position:absolute;inset:0;margin:auto;width:100%;height:100%;outline:0;touch-action:none}
+#stage:fullscreen{border-radius:0;width:100%;height:100%;background:#000}
+#stage:fullscreen canvas{width:min(100vw,calc(100vh * var(--aspect)));height:min(100vh,calc(100vw / var(--aspect)))}
+#cover{position:absolute;inset:0;display:grid;justify-items:center;align-content:center;gap:18px;background:radial-gradient(ellipse at center,#173960,#0b172d 70%),#091122}
+#cover:before{content:"";position:absolute;inset:0;opacity:.38;background:repeating-radial-gradient(circle at center,transparent 0 74px,#60b3ff35 75px,transparent 76px);mask-image:linear-gradient(140deg,black,transparent 53%,black);pointer-events:none}
+#cover .logo{width:clamp(60px,12vw,130px);height:auto;filter:drop-shadow(0 6px 24px #12cafa3b)}
+#status{margin:0;font-size:14px;color:#d3e3fa;max-width:90%;overflow-wrap:anywhere}
+progress{width:min(40%,260px);height:5px;appearance:none;border:none;accent-color:#57ddff}
+progress::-webkit-progress-bar{background:#233851;border-radius:6px}
+progress::-webkit-progress-value{background:linear-gradient(90deg,#238eff,#6be8ff);border-radius:6px}
+button{border:none;color:#d8e8fa;padding:10px;cursor:pointer;border-radius:10px;background:transparent;font:inherit}
+button:hover{background:#ffffff14}
+button:focus-visible{outline:2px solid #5fe7ff}
+#start{font-size:16px;font-weight:700;letter-spacing:.05em;padding:13px 30px;background:#ffc65b;color:#151723;border-radius:80px;box-shadow:0 5px 22px #ffbe3825}
+#start:hover{background:#ffe2a1}
+#title{color:#cedcf1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer aside{gap:6px}
+@media(max-width:640px),(max-height:540px){main{width:100%;max-width:calc((100dvh - 96px)*var(--aspect,1.77778))}header,footer{height:46px;padding:0 10px}#stage{border-radius:0}#cover{gap:8px}#cover .logo{width:48px}button{padding:7px}}
+</style>
+<svg style="display:none" aria-hidden="true"><symbol id="mark" viewBox="0 0 72 76"><path fill="#136dd8" d="M36 1 69 20V56L36 75 3 56V20Z"/><path fill="#0c244b" d="M36 7 64 23V53L36 69 8 53V23Z"/><path fill="#5de6ff" d="M9 21 27 27 36 43 48 22 65 15 36 63Z"/><path fill="#ffc650" d="M29 50 48 22 65 15 44 39Z"/></symbol></svg>
+<main>
+<header><aside><svg class="logo"><use href="#mark"/></svg><strong>VeloPlay</strong></aside><span id="api">WebAssembly</span></header>
+<div id="stage" data-frames="0" data-sounds="0">
+<canvas id="game" tabindex="0" aria-label="游戏画面"></canvas>
+<div id="cover">
+<svg class="logo"><use href="#mark"/></svg>
+<p id="status" role="status">正在加载游戏</p>
+<progress max="100" value="0" aria-label="加载进度"></progress>
+<button id="start" hidden><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4 20 12 6 20Z"/></svg>开始游戏</button>
+</div></div>
+<footer><span id="title">VeloPlay</span><aside>
+<button id="sound" aria-label="静音" title="静音"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3V15H6L11 19Z"/><path id="waves" d="M15 8Q19 12 15 16M18 5Q25 12 18 19"/></svg></button>
+<button id="full" aria-label="切换全屏" title="切换全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M4 15V20H9M15 20H20V15"/></svg></button>
+</aside></footer>
+</main>
+<script type="module">
+const $=s=>document.querySelector(s), stage=$('#stage'), canvas=$('#game'), status=$('#status'), cover=$('#cover'), progress=$('progress'), start=$('#start')
+let game, ctx, master, buses, analyser, meter, muted=false, serial=0n, running=false
+let listener=[0,0,0,1,1,0,0]
+const clips=new Map(),voices=new Map(),music=new Map()
+function fail(e){
+  running=false
+  cover.hidden=false
+  start.hidden=progress.hidden=true
+  status.hidden=false
+  status.textContent=String(e?.message||e)
+  console.error(e)
+}
+function volume(){if(master)master.gain.value=muted?0:1}
+function syncAudio(){
+  if(!ctx || ctx.state==='closed')return
+  const active=document.hasFocus() && !document.hidden && document.activeElement===canvas
+  const change=active?ctx.resume():ctx.suspend()
+  change.catch(e=>console.warn('VeloPlay audio focus',e))
+}
+for(const element of [window,canvas]){
+  element.addEventListener('blur',syncAudio)
+  element.addEventListener('focus',syncAudio)
+}
+document.addEventListener('visibilitychange',syncAudio)
+$('#sound').onclick=()=>{
+  muted=!muted
+  $('#sound').title=muted?'开启声音':'静音'
+  $('#sound').setAttribute('aria-label',$('#sound').title)
+  $('#waves').setAttribute('d',muted?'M15 9L21 15M21 9L15 15':'M15 8Q19 12 15 16M18 5Q25 12 18 19')
+  volume();canvas.focus()
+}
+$('#full').onclick=async()=>{
+  if(document.fullscreenElement)await document.exitFullscreen()
+  else if(stage.requestFullscreen)await stage.requestFullscreen()
+  canvas.focus()
+}
+function stop(id,fade){
+  const v=voices.get(id)
+  if(!v)return
+  const end=ctx.currentTime+Math.max(0,fade)
+  v.gain.gain.cancelScheduledValues(ctx.currentTime)
+  v.gain.gain.setValueAtTime(v.gain.gain.value,ctx.currentTime)
+  v.gain.gain.linearRampToValueAtTime(0,end)
+  v.source.stop(end)
+}
+function panVoice(v){
+  const [lx,ly,lz,r,rx,ry,rz]=listener
+  const [x,y,z]=v.position,dx=x-lx,dy=y-ly,dz=z-lz,d=Math.hypot(dx,dy,dz)
+  v.stereo.pan.value=Math.max(-1,Math.min(1,(dx*rx+dy*ry+dz*rz)/Math.max(d,r)))
+  v.distance.gain.value=r/(r+d)
+}
+function view(ptr,width){
+  const mem=game.memory.buffer,h=new DataView(mem,Number(ptr),16)
+  return new Uint8Array(mem,Number(h.getBigUint64(0,true)),Number(h.getBigUint64(8,true))*width)
+}
+globalThis.VeloHost={
+  bytes:view,
+  handle:()=>game.velo_handle(),
+  retain:ptr=>game.velo_retain(ptr),
+  result:(ok,value,owned)=>game.velo_result(ok,value,owned),
+  spatialize(id,data){
+    if(id===0n){
+      if(!(data[3]>0))throw Error("Invalid listener range")
+      listener=Array.from(data)
+      for(const v of voices.values())if(v.position)panVoice(v)
+    }else{
+      const v=voices.get(id)
+      if(v){v.position=Array.from(data);panVoice(v)}
+    }
+  },
+  store(data,width,owned=false){
+    const len=BigInt(data.length/width)
+    const ptr=owned?game.velo_owned_words(len):game.velo_buffer(len,BigInt(width))
+    view(ptr,width).set(data)
+    return ptr
+  },
+  buffer(samples,rate,channels,cache){
+    const audio=ctx.createBuffer(channels,samples.length/channels,rate)
+    for(let c=0;c<channels;c++){
+      const target=audio.getChannelData(c)
+      for(let j=0;j<target.length;j++)target[j]=samples[j*channels+c]
+    }
+    clips.set(++serial,{audio,cache})
+    return serial
+  },
+  play(id,level,pitch,pan,repeat,isMusic,fade){
+    const clip=clips.get(id)
+    if(!clip)throw Error("Invalid sound handle")
+    const source=ctx.createBufferSource(),gain=ctx.createGain(),stereo=ctx.createStereoPanner()
+    source.buffer=clip.audio
+    source.loop=repeat
+    if(clip.end){source.loopStart=clip.start;source.loopEnd=clip.end}
+    source.playbackRate.value=pitch
+    stereo.pan.value=pan
+    gain.gain.value=fade>0?0:level
+    if(fade>0)gain.gain.linearRampToValueAtTime(level,ctx.currentTime+fade)
+    const distance=ctx.createGain()
+    source.connect(stereo).connect(distance).connect(gain).connect(buses[isMusic?1:2])
+    if(isMusic&&music.has(id))stop(music.get(id),fade)
+    const voice=++serial
+    if(isMusic)music.set(id,voice)
+    voices.set(voice,{source,gain,pitch,stereo,distance})
+    source.onended=()=>{voices.delete(voice);if(music.get(id)===voice)music.delete(id)}
+    if(!clip.cache)clips.delete(id)
+    source.start()
+    stage.dataset.sounds=Number(stage.dataset.sounds)+1
+    return voice
+  },
+  control(op,id,a,b){
+    switch(op){
+      case 'get':return buses[id].gain.value
+      case 'set':buses[id].gain.value=a;break
+      case 'mute':buses[0].disconnect();if(!id)buses[0].connect(master);break
+      case 'rate':return ctx.sampleRate
+      case 'peak':{
+        analyser.getFloatTimeDomainData(meter)
+        let peak=0
+        for(const sample of meter)peak=Math.max(peak,Math.abs(sample))
+        return peak
+      }
+      case 'pause':{
+        const voice=voices.get(id)
+        if(voice)voice.source.playbackRate.value=a?0:voice.pitch
+        break
+      }
+      case 'playing':return Number(voices.has(id))
+      case 'stop':if(id)stop(id,a);else for(const key of voices.keys())stop(key,a);break
+      case 'loop':Object.assign(clips.get(id),{start:a,end:b});break
+      case 'musicStop':stop(music.get(id),a);break
+      case 'clear':for(const key of voices.keys())stop(key,0);clips.clear();music.clear();break
+    }
+    return 0
+  }
+}
+async function load(path,weight){
+  const res=await fetch(path)
+  if(!res.ok)throw Error(path+" "+res.status)
+  const size=Number(res.headers.get('content-length')),reader=res.body.getReader()
+  let parts=[],received=0,last=0
+  for(;;){
+    const {value,done}=await reader.read()
+    if(done)break
+    parts.push(value);received+=value.length
+    const share=size?Math.min(weight,weight*received/size):0
+    progress.value+=share-last;last=share
+  }
+  progress.value+=weight-last
+  return new Uint8Array(await new Blob(parts).arrayBuffer())
+}
+try{
+  if(location.protocol==='file:')throw Error("请通过 HTTP 或 HTTPS 打开网页游戏")
+  const [host,runtime,program,assets]=await Promise.all([import('./velo_play.js'),load('velo_play_bg.wasm',60),load('game.wasm',8),load('assets.vpak',22)])
+  await host.default({module_or_path:runtime})
+  const api=await host.prepare(canvas,assets,new URLSearchParams(location.search).get('gl')==='1')
+  $('#api').textContent=api+'  /  WASM'
+  game=(await WebAssembly.instantiate(program,{game:host})).instance.exports
+  progress.value=100
+  progress.hidden=status.hidden=true
+  start.hidden=false
+  let next=0
+  function frame(now){
+    if(!running)return
+    try{
+      const fps=host.frame_rate()
+      if(now>=next-1){
+        next=fps?Math.max(now,next+1000/fps):now
+        game._start()
+        stage.dataset.frames=Number(stage.dataset.frames)+1
+        if($('#title').textContent!==document.title)$('#title').textContent=document.title
+        if(!game.velo_waiting.value){running=false;return}
+      }
+      requestAnimationFrame(frame)
+    }catch(e){fail(e)}
+  }
+  start.onclick=async()=>{
+    try{
+      start.disabled=true
+      ctx=new AudioContext()
+      await ctx.resume()
+      master=ctx.createGain();analyser=ctx.createAnalyser()
+      meter=new Float32Array(analyser.fftSize)
+      master.connect(analyser).connect(ctx.destination);volume()
+      buses=[ctx.createGain(),ctx.createGain(),ctx.createGain()]
+      buses[0].connect(master);buses[1].connect(buses[0]);buses[2].connect(buses[0])
+      game._start()
+      if(game.velo_waiting.value){
+        const width=Number(host.velo_game_width()),height=Number(host.velo_game_height())
+        stage.dataset.logicalSize=width+'x'+height
+        $('main').style.setProperty('--aspect',width/height)
+      }
+      cover.hidden=true
+      canvas.focus()
+      running=!!game.velo_waiting.value
+      requestAnimationFrame(frame)
+    }catch(e){fail(e)}
+  }
+}catch(e){fail(e)}
+</script>
+</html>

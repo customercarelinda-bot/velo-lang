@@ -1,0 +1,12 @@
+from std.io import FastScanner, write
+
+fn main():
+    let input = FastScanner.stdin()
+    write("请输入两个整数，用空格分隔 > ")
+    try:
+        let pair = input.try_ints(2)?
+        let a = pair[0]
+        let b = pair[1]
+        print(f"{a} + {b} = {a + b}")
+    catch message:
+        print(f"输入错误：{message}")

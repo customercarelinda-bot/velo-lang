@@ -1,0 +1,6 @@
+@extern("velo_std_task_sleep_ms")
+fn sleep_worker(ms: UInt)
+
+### A lazy delay. Creating the future does not start a timer or block the caller.
+pub async fn sleep_ms(ms: UInt):
+    sleep_worker(ms)

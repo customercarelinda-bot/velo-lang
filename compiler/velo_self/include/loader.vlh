@@ -1,0 +1,5 @@
+include <lexer.vlh>
+include <diag.vlh>
+
+class SourceUnit
+fn load_unit(path: String, dirs: Vec[String], headers: Bool, color: Bool) -> SourceUnit

@@ -1,0 +1,1011 @@
+include <ir.vlh>
+
+### Value numbers are global to the function. Phi operands are separate from
+### predecessor block ids so use replacement can never rewrite a CFG edge.
+class IrValue:
+    pub op: String
+    pub text: String
+    pub ty: String
+    pub immediate: Int
+    pub args: Vec[Int]
+    pub incoming: Vec[Int]
+    pub home: Int
+    pub site: Int
+    pub live: Bool
+
+class IrBlock:
+    pub body: Vec[Int]
+    pub term: String
+    pub test: Int
+    pub yes: Int
+    pub no: Int
+    pub live: Bool
+
+class IrLoop:
+    pub before: Int
+    pub header: Int
+    pub after: Int
+
+class IrGraph:
+    pub name: String
+    pub position: Int
+    pub unique: Bool
+    pub code: Vec[IrValue]
+    pub blocks: Vec[IrBlock]
+    pub loops: Vec[IrLoop]
+
+class IrEnv:
+    keys: Vec[String]
+    values: Vec[Int]
+    cleanup: Vec[String]
+    deferred: Vec[Int]
+
+class IrEdge:
+    pred: Int
+    state: IrEnv
+
+class IrTarget:
+    block: Int
+    depth: Int
+    edges: Vec[IrEdge]
+
+class IrBuilder:
+    ts: Lexed
+    tree: Vec[Int]
+    info: Semantic
+    graph: IrGraph
+    block: Int
+    env: IrEnv
+    breaks: Vec[IrTarget]
+    continues: Vec[IrTarget]
+    handlers: Vec[IrTarget]
+    drops: Map[String, Bool]
+    value_types: Map[String, Int]
+    substitutions: Map[String, String]
+    graphs: Vec[IrGraph]
+
+fn ir_ints() -> Vec[Int]:
+    return Vec[Int].new()
+
+fn ir_state() -> IrEnv:
+    return IrEnv(Vec[String].new(), ir_ints(), Vec[String].new(), ir_ints())
+
+fn ir_snapshot(env: IrEnv) -> IrEnv:
+    let d = ir_state()
+    for j in 0..env.keys.len():
+        d.keys.push(env.keys[j])
+        d.values.push(env.values[j])
+        d.cleanup.push(env.cleanup[j])
+        d.deferred.push(env.deferred[j])
+    return d
+
+fn ir_slot(env: IrEnv, key: String) -> Int:
+    var i = env.keys.len()
+    while i > 0:
+        i = i - 1
+        if env.keys[i] == key:
+            return i
+    return -1
+
+fn ir_new_block(g: IrGraph) -> Int:
+    let blocks = g.blocks
+    blocks.push(IrBlock(ir_ints(), "", 0, -1, -1, true))
+    return blocks.len() - 1
+
+fn ir_push(g: IrGraph, b: Int, op: String, text: String, ty: String, data: Int, args: Vec[Int], site: Int) -> Int:
+    let code = g.code
+    let id = code.len()
+    let seq = g.blocks[b].body
+    code.push(IrValue(op, text, ty, data, args, ir_ints(), b, site, true))
+    seq.push(id)
+    return id
+
+fn ir_type(c: IrBuilder, node: Int) -> String:
+    return s_apply(c.info.types[node], c.substitutions, 16)
+
+fn ir_emit(c: IrBuilder, op: String, text: String, args: Vec[Int], node: Int) -> Int:
+    return ir_push(c.graph, c.block, op, text, ir_type(c, node), 0, args, c.tree[node + 3])
+
+fn ir_num(c: IrBuilder, value: Int, node: Int) -> Int:
+    var ty = ir_type(c, node)
+    if ty != "Bool" and ty != "UInt":
+        ty = "Int"
+    return ir_push(c.graph, c.block, "const", "", ty, value, ir_ints(), c.tree[node + 3])
+
+fn ir_word(c: IrBuilder, n: Int) -> String:
+    return c.ts.words[c.tree[n + 3]]
+
+fn ir_next(c: IrBuilder, n: Int) -> Int:
+    return c.tree[n + 5]
+
+fn ir_first(c: IrBuilder, n: Int) -> Int:
+    return c.tree[n + 4]
+
+fn ir_term(c: IrBuilder, op: String, value: Int, yes: Int, no: Int):
+    var b = c.graph.blocks[c.block]
+    b.term = op
+    b.test = value
+    b.yes = yes
+    b.no = no
+
+fn ir_open(c: IrBuilder) -> Bool:
+    return c.graph.blocks[c.block].term == ""
+
+fn ir_start(mut c: IrBuilder, block: Int, state: IrEnv):
+    c.block = block
+    c.env = ir_snapshot(state)
+
+fn ir_target(block: Int, depth: Int) -> IrTarget:
+    return IrTarget(block, depth, Vec[IrEdge].new())
+
+fn ir_edge(c: IrBuilder, target: IrTarget):
+    if ir_open(c):
+        let edges = target.edges
+        edges.push(IrEdge(c.block, ir_snapshot(c.env)))
+        ir_term(c, "jump", 0, target.block, -1)
+
+fn ir_phi(g: IrGraph, b: Int, incoming: Vec[IrEdge], slot: Int, ty: String) -> Int:
+    let v = ir_push(g, b, "phi", "", ty, 0, ir_ints(), 0)
+    let p = g.code[v]
+    for edge in incoming:
+        p.incoming.push(edge.pred)
+        p.args.push(edge.state.values[slot])
+    return v
+
+fn ir_merge(mut c: IrBuilder, target: IrTarget, prior: IrEnv):
+    ir_start(c, target.block, prior)
+    if target.edges.len() == 0:
+        ir_term(c, "unreachable", 0, -1, -1)
+        return
+    var env = c.env
+    for i in 0..target.depth:
+        let first = target.edges[0].state.values[i]
+        var same = true
+        for edge in target.edges:
+            if first != edge.state.values[i]:
+                same = false
+        if same:
+            env.values[i] = first
+        else:
+            env.values[i] = ir_phi(c.graph, target.block, target.edges, i, c.graph.code[first].ty)
+
+fn ir_managed(c: IrBuilder, ty: String) -> Bool:
+    let base = s_head(ty)
+    if base == "Array" or base == "Region" or base == "Range" or base == "Iterator":
+        return false
+    if base.starts_with("std.simd.") or base.starts_with("std.ffi.Ptr"):
+        return false
+    if s_get(c.value_types, base) > 0:
+        return false
+    return ty != "" and ty != "Int" and ty != "Float" and ty != "Bool" and ty != "Unit" and ty != "UInt" and ty != "Char" and not std.str.starts_with(ty, "Array[")
+
+fn ir_cleanup(c: IrBuilder, ty: String) -> String:
+    match c.drops.get(s_head(ty)):
+        case Some(_):
+            return "__drop__"
+        case none:
+            if ir_managed(c, ty) and not c.graph.unique:
+                return "release"
+    return ""
+
+fn ir_bind(c: IrBuilder, key: String, v: Int, cleanup: String, deferred: Int):
+    let e = c.env
+    e.keys.push(key)
+    e.values.push(v)
+    e.cleanup.push(cleanup)
+    e.deferred.push(deferred)
+
+fn ir_dispose(c: IrBuilder, action: String, v: Int, n: Int):
+    if v == 0 or action == "":
+        return
+    ir_emit(c, action, "", [v], n)
+    if action == "__drop__" and not c.graph.unique:
+        match c.drops.get(s_head(c.graph.code[v].ty)):
+            case Some(on_heap):
+                if on_heap:
+                    ir_emit(c, "release", "", [v], n)
+            case none:
+                return
+
+fn ir_unwind(mut c: IrBuilder, depth: Int):
+    var env = c.env
+    while env.keys.len() > depth and ir_open(c):
+        let last = env.keys.len() - 1
+        let action = env.cleanup[last]
+        let v = env.values[last]
+        let d = env.deferred[last]
+        env.keys.pop()
+        env.cleanup.pop()
+        env.values.pop()
+        env.deferred.pop()
+        if action == "defer":
+            ir_block(c, d)
+        else:
+            ir_dispose(c, action, v, d)
+
+fn ir_name(c: IrBuilder, n: Int) -> String:
+    if c.tree[n] == P_SPECIALIZE or c.tree[n] == P_GROUP:
+        return ir_name(c, ir_first(c, n))
+    if c.tree[n] == P_MEMBER:
+        return ir_name(c, ir_first(c, n)) + "." + ir_word(c, n)
+    return ir_word(c, n)
+
+fn ir_op(word: String) -> String:
+    if word == "+":
+        return "add"
+    if word == "-":
+        return "sub"
+    if word == "*":
+        return "mul"
+    if word == "/":
+        return "div"
+    if word == "%":
+        return "rem"
+    if word == "==":
+        return "eq"
+    if word == "!=":
+        return "ne"
+    if word == "<":
+        return "lt"
+    if word == "<=":
+        return "le"
+    if word == ">":
+        return "gt"
+    if word == ">=":
+        return "ge"
+    if word == ".." or word == "..=":
+        return "range"
+    return word
+
+### Evaluate written arguments in source order. Place their SSA values into
+### formal slots only after evaluation, then fill any missing default values.
+fn ir_arguments(c: IrBuilder, n: Int, def: Int) -> Vec[Int]:
+    let params = ir_ints()
+    var part = ir_first(c, def)
+    while part != 0:
+        if c.tree[part] == P_PARAM or c.tree[part] == P_FIELD:
+            params.push(part)
+        part = ir_next(c, part)
+    var slots = [0] * params.len()
+    let callee = ir_first(c, n)
+    var head = callee
+    if c.tree[head] == P_SPECIALIZE:
+        head = ir_first(c, head)
+    var next = 0
+    if params.len() > 0 and ir_word(c, params[0]) == "self":
+        if c.tree[head] == P_MEMBER:
+            slots[0] = ir_expr(c, ir_first(c, head))
+            next = 1
+        elif ir_word(c, def) == "__call__":
+            slots[0] = ir_expr(c, head)
+            next = 1
+    var arg = ir_next(c, callee)
+    while arg != 0:
+        let x = ir_expr(c, arg)
+        var index = next
+        if c.tree[arg] == P_ARG:
+            for i in 0..params.len():
+                if ir_word(c, params[i]) == ir_word(c, arg):
+                    index = i
+                    break
+        if index < slots.len():
+            slots[index] = x
+        else:
+            slots.push(x)
+        while next < slots.len() and slots[next] != 0:
+            next = next + 1
+        arg = ir_next(c, arg)
+    for i in 0..params.len():
+        if slots[i] == 0:
+            let fallback = c.tree[params[i] + 7]
+            if fallback != 0 and c.tree[fallback] != P_TYPE:
+                slots[i] = ir_expr(c, fallback)
+    return slots
+
+### A lambda is an independent graph. Capture by declaration rather than by
+### text so a parameter shadowing a local never captures the outer value.
+fn ir_capture(c: IrBuilder, start: Int, node: Int, mut slots: Vec[Int]):
+    if c.tree[node] == P_NAME:
+        let decl = c.info.symbols[node]
+        let index = ir_slot(c.env, ir_word(c, node))
+        if decl > 0 and decl < start and index >= 0 and c.env.values[index] != 0:
+            for previous in slots:
+                if previous == index:
+                    return
+            slots.push(index)
+    var child = ir_first(c, node)
+    while child != 0:
+        ir_capture(c, start, child, slots)
+        child = ir_next(c, child)
+
+fn ir_lambda(c: IrBuilder, n: Int) -> Int:
+    let pos = c.tree[n + 3]
+    let name = f"{c.graph.name}$lambda{pos}"
+    let g = IrGraph(name, pos, c.graph.unique, Vec[IrValue].new(), Vec[IrBlock].new(), Vec[IrLoop].new())
+    let b = ir_new_block(g)
+    g.code.push(IrValue("none", "", "", 0, ir_ints(), ir_ints(), -1, 0, false))
+    var inner = IrBuilder(c.ts, c.tree, c.info, g, b, ir_state(), Vec[IrTarget].new(), Vec[IrTarget].new(), Vec[IrTarget].new(), c.drops, c.value_types, c.substitutions, c.graphs)
+    let body = c.tree[n + 7]
+    var slots = ir_ints()
+    ir_capture(c, n, body, slots)
+    let args = ir_ints()
+    var env = c.env
+    for i in slots:
+        let value = env.values[i]
+        let ty = c.graph.code[value].ty
+        let key = env.keys[i]
+        let param = ir_push(g, b, "param", key, ty, 0, ir_ints(), pos)
+        ir_bind(inner, key, param, "", n)
+        args.push(value)
+        if c.tree[n + 6] == 1 and ir_managed(c, ty):
+            env.values[i] = 0
+        elif ir_managed(c, ty) and not c.graph.unique:
+            ir_emit(c, "retain", "", [value], n)
+    var p = ir_first(c, n)
+    while p != 0 and p != body:
+        let key = ir_word(c, p)
+        let param = ir_emit(inner, "param", key, ir_ints(), p)
+        ir_bind(inner, key, param, "", p)
+        p = ir_next(c, p)
+    let value = ir_expr(inner, body)
+    ir_term(inner, "return", value, -1, -1)
+    c.graphs.push(g)
+    return ir_emit(c, "closure", name, args, n)
+
+### The iterator and destination dominate both the filter and the mapping
+### expression. A failed filter branches back before evaluating the element.
+fn ir_comprehension(c: IrBuilder, n: Int) -> Int:
+    let item = ir_first(c, n)
+    let pattern = ir_next(c, item)
+    let source = ir_next(c, pattern)
+    let guard = ir_next(c, source)
+    let input = ir_expr(c, source)
+    let iter = ir_emit(c, "iter", "", [input], source)
+    var op = "vec"
+    if c.tree[item] == P_PAIR:
+        op = "map"
+    let result = ir_emit(c, op, "", ir_ints(), n)
+    let before = c.block
+    let header = ir_new_block(c.graph)
+    let body = ir_new_block(c.graph)
+    let done = ir_new_block(c.graph)
+    c.graph.loops.push(IrLoop(before, header, done))
+    ir_term(c, "jump", 0, header, -1)
+    var cursor = c
+    let state = ir_snapshot(c.env)
+    cursor.block = header
+    let test = ir_push(c.graph, header, "has_next", "", "Bool", 0, [iter], c.tree[n + 3])
+    ir_term(c, "branch", test, body, done)
+    cursor.block = body
+    let value = ir_emit(c, "next", "", [iter], pattern)
+    ir_pattern(c, pattern, value)
+    if guard != 0:
+        let pass = ir_new_block(c.graph)
+        let accept = ir_expr(c, guard)
+        ir_term(c, "branch", accept, pass, header)
+        cursor.block = pass
+    if op == "map":
+        let key = ir_first(c, item)
+        let x = ir_expr(c, key)
+        let y = ir_expr(c, ir_next(c, key))
+        ir_push(c.graph, c.block, "call", "insert", "Unit", 0, [result, x, y], c.tree[n + 3])
+    else:
+        let element = ir_expr(c, item)
+        ir_push(c.graph, c.block, "call", "push", "Unit", 0, [result, element], c.tree[n + 3])
+    ir_term(c, "jump", 0, header, -1)
+    ir_start(cursor, done, state)
+    return result
+
+fn ir_expr(c: IrBuilder, n: Int) -> Int:
+    if n == 0:
+        return ir_num(c, 0, 0)
+    let tag = c.tree[n]
+    let key = ir_word(c, n)
+    let a = ir_first(c, n)
+    if tag == P_NAME or tag == P_TYPE and c.info.symbols[n] != 0:
+        let i = ir_slot(c.env, key)
+        if i >= 0 and c.env.values[i] > 0:
+            return c.env.values[i]
+        if c.info.known[n] == 1:
+            return ir_num(c, c.info.values[n], n)
+        let def = c.info.symbols[n]
+        if def > 0 and c.tree[def] == P_BIND and c.tree[def + 6] == 102:
+            let data = c.info.constants[def]
+            if data != "" or ir_type(c, n) == "String":
+                return ir_emit(c, "data", data, ir_ints(), n)
+        let bound = s_lookup(c.substitutions, key)
+        if bound != "":
+            let amount = s_decimal(bound)
+            if amount >= 0:
+                return ir_num(c, amount, n)
+        return ir_emit(c, "global", key, ir_ints(), n)
+    if tag == P_LITERAL:
+        if c.info.known[n] == 1:
+            return ir_num(c, c.info.values[n], n)
+        if c.ts.kinds[c.tree[n + 3]] == 2 and ir_type(c, n) != "Float":
+            let number = s_decimal(key)
+            if number >= 0:
+                return ir_num(c, number, n)
+        if key == "true":
+            return ir_num(c, 1, n)
+        if key == "false":
+            return ir_num(c, 0, n)
+        return ir_emit(c, "literal", key, ir_ints(), n)
+    if tag == P_SPECIALIZE and ir_type(c, n).starts_with("fn("):
+        let owner = ir_expr(c, a)
+        let index = ir_next(c, a)
+        var pos = 0
+        if c.ts.kinds[c.tree[index + 3]] == 2:
+            pos = ir_num(c, s_decimal(ir_word(c, index)), index)
+        else:
+            pos = ir_expr(c, index)
+        return ir_emit(c, "index", "[", [owner, pos], n)
+    if tag == P_ARG or tag == P_GROUP or tag == P_SPECIALIZE:
+        return ir_expr(c, a)
+    if tag == P_UNARY:
+        let x = ir_expr(c, a)
+        if key == "move":
+            let i = ir_slot(c.env, ir_word(c, a))
+            if i >= 0:
+                var env = c.env
+                env.values[i] = 0
+            return x
+        if c.info.targets[n] != "":
+            return ir_emit(c, "call", s_target(c.info, n, c.substitutions), [x], n)
+        if key == "-":
+            return ir_emit(c, "neg", "", [x], n)
+        return ir_emit(c, "unary", key, [x], n)
+    if tag == P_BINARY:
+        let x = ir_expr(c, a)
+        if c.info.targets[n] != "":
+            let target = s_target(c.info, n, c.substitutions)
+            if key == "|>":
+                return ir_emit(c, "call", target, [x], n)
+            let rhs = ir_expr(c, ir_next(c, a))
+            let result = ir_emit(c, "call", target, [x, rhs], n)
+            if key == "!=":
+                return ir_emit(c, "unary", "not", [result], n)
+            return result
+        if key == "and" or key == "or":
+            # Evaluating the RHS eagerly could trap, e.g. i > 0 and a[i-1].
+            let start = c.block
+            let rhs = ir_new_block(c.graph)
+            let join = ir_new_block(c.graph)
+            if key == "and":
+                ir_term(c, "branch", x, rhs, join)
+            else:
+                ir_term(c, "branch", x, join, rhs)
+            var cursor = c
+            cursor.block = rhs
+            let y = ir_expr(c, ir_next(c, a))
+            let end = c.block
+            ir_term(c, "jump", 0, join, -1)
+            cursor.block = join
+            let value = ir_emit(c, "phi", "", [x, y], n)
+            let p = c.graph.code[value]
+            p.incoming.push(start)
+            p.incoming.push(end)
+            return value
+        let y = ir_expr(c, ir_next(c, a))
+        return ir_emit(c, ir_op(key), key, [x, y], n)
+    var op = "expr"
+    var label = key
+    var arg = a
+    let args = ir_ints()
+    if tag == P_CALL or tag == P_MACRO_CALL:
+        if c.info.known[n] == 1:
+            return ir_num(c, c.info.values[n], n)
+        op = "call"
+        label = ir_name(c, a)
+        if c.info.targets[n] != "":
+            label = s_target(c.info, n, c.substitutions)
+            let def = s_get(c.info.definitions, label)
+            if def != 0:
+                return ir_emit(c, "call", label, ir_arguments(c, n, def), n)
+        if c.tree[a] == P_LAMBDA or c.tree[a] == P_INDEX or c.tree[a] == P_SPECIALIZE and ir_type(c, a).starts_with("fn(") or c.tree[a] == P_NAME and ir_slot(c.env, ir_word(c, a)) >= 0:
+            op = "invoke"
+            args.push(ir_expr(c, a))
+        elif c.tree[a] == P_MEMBER:
+            let base = ir_first(c, a)
+            if ir_type(c, base) != "" or c.tree[base] == P_CALL or c.tree[base] == P_INDEX:
+                args.push(ir_expr(c, base))
+        arg = ir_next(c, a)
+    elif tag == P_MEMBER:
+        op = "field"
+    elif tag == P_INDEX:
+        if c.info.targets[n] != "":
+            let owner = ir_expr(c, a)
+            let index = ir_expr(c, ir_next(c, a))
+            return ir_emit(c, "call", s_target(c.info, n, c.substitutions), [owner, index], n)
+        op = "index"
+    elif tag == P_SLICE:
+        op = "slice"
+        let first = ir_next(c, a)
+        label = ":"
+        if first != 0:
+            if c.tree[n + 6] == 1:
+                label = ":hi"
+            elif ir_next(c, first) == 0:
+                label = "lo:"
+            else:
+                label = "lo:hi"
+    elif tag == P_PROPAGATE:
+        return ir_propagate(c, n, ir_expr(c, a))
+    elif tag == P_LIST:
+        op = "vec"
+    elif tag == P_DICT:
+        op = "map"
+    elif tag == P_TUPLE:
+        op = "tuple"
+    elif tag == P_FSTRING:
+        op = "format"
+    elif tag == P_PAIR:
+        op = "pair"
+    elif tag == P_LAMBDA:
+        return ir_lambda(c, n)
+    elif tag == P_COMPREHENSION:
+        return ir_comprehension(c, n)
+    elif tag == P_COMPTIME:
+        if c.info.known[n] == 1:
+            return ir_num(c, c.info.values[n], n)
+        if c.info.constants[n] != "":
+            return ir_emit(c, "data", c.info.constants[n], ir_ints(), n)
+    while arg != 0:
+        args.push(ir_expr(c, arg))
+        arg = ir_next(c, arg)
+    return ir_emit(c, op, label, args, n)
+
+### Split '?' into an ordinary success continuation and an unwind edge.
+### The failure edge gets a private environment so cleanup cannot consume
+### the live bindings of the successful continuation.
+fn ir_propagate(c: IrBuilder, n: Int, result: Int) -> Int:
+    let state = ir_snapshot(c.env)
+    let ok = ir_new_block(c.graph)
+    let fail = ir_new_block(c.graph)
+    let test = ir_push(c.graph, c.block, "is_ok", "", "Bool", 0, [result], c.tree[n + 3])
+    ir_term(c, "branch", test, ok, fail)
+    var cursor = c
+    ir_start(cursor, fail, state)
+    if c.handlers.len() > 0:
+        let rescue = c.handlers[c.handlers.len() - 1]
+        let depth = rescue.depth
+        ir_emit(c, "error", "unwrap_err", [result], n)
+        ir_unwind(cursor, depth)
+        ir_edge(c, rescue)
+    else:
+        ir_unwind(cursor, 0)
+        ir_term(c, "raise", result, -1, -1)
+    ir_start(cursor, ok, state)
+    return ir_emit(c, "unwrap", "", [result], n)
+
+fn ir_store(c: IrBuilder, n: Int, source: Int, declare: Bool, alias: Bool):
+    var x = source
+    let name = ir_word(c, n)
+    var env = c.env
+    let slot = ir_slot(env, name)
+    let t = c.graph.code[x].ty
+    let action = ir_cleanup(c, t)
+    if alias:
+        let base = s_head(t)
+        if base == "Array" or base == "FixedVec" or s_get(c.value_types, base) > 0:
+            x = ir_push(c.graph, c.block, "copy", "", t, 0, [source], c.tree[n + 3])
+        elif ir_managed(c, t) and not c.graph.unique:
+            ir_emit(c, "retain", "", [x], n)
+    if c.tree[n] == P_TUPLE:
+        var a = ir_first(c, n)
+        var i = 0
+        while a != 0:
+            let pos = ir_num(c, i, n)
+            let part = ir_emit(c, "extract", "", [x, pos], a)
+            ir_store(c, a, part, declare, false)
+            i = i + 1
+            a = ir_next(c, a)
+    elif c.tree[n] == P_MEMBER or c.tree[n] == P_INDEX:
+        let owner = ir_first(c, n)
+        let obj = ir_expr(c, owner)
+        if c.tree[n] == P_MEMBER:
+            ir_emit(c, "store.field", name, [obj, x], n)
+        else:
+            let idx = ir_expr(c, ir_next(c, owner))
+            let setter = s_target(c.info, n, c.substitutions)
+            if setter.ends_with(".__index_set__"):
+                ir_push(c.graph, c.block, "call", setter, "Unit", 0, [obj, idx, x], c.tree[n + 3])
+            else:
+                ir_emit(c, "store.index", "", [obj, idx, x], n)
+    elif slot < 0 or declare:
+        ir_bind(c, name, x, action, n)
+    else:
+        let decl = env.deferred[slot]
+        if c.tree[decl] == P_PARAM and c.info.borrows[decl] == 2:
+            # Write to the caller's mutable slot, preserving prior SSA users.
+            for id in c.graph.blocks[0].body:
+                let param = c.graph.code[id]
+                if param.op == "param" and param.site == c.tree[decl + 3]:
+                    ir_push(c.graph, c.block, "writeback", name, "Unit", 0, [id, x], c.tree[n + 3])
+                    break
+        ir_dispose(c, env.cleanup[slot], env.values[slot], n)
+        env.values[slot] = x
+
+fn ir_branch(mut c: IrBuilder, n: Int):
+    let state = ir_snapshot(c.env)
+    let join = ir_target(ir_new_block(c.graph), state.keys.len())
+    var arm = n
+    while arm != 0:
+        let cond = ir_first(c, arm)
+        if c.tree[arm] == P_ELSE:
+            ir_block(c, cond)
+            ir_edge(c, join)
+            ir_merge(c, join, state)
+            return
+        let test = ir_expr(c, cond)
+        let body = ir_next(c, cond)
+        let yes = ir_new_block(c.graph)
+        let no = ir_new_block(c.graph)
+        ir_term(c, "branch", test, yes, no)
+        ir_start(c, yes, state)
+        ir_block(c, body)
+        ir_edge(c, join)
+        ir_start(c, no, state)
+        # The first body and every elif/else are siblings under P_IF.
+        # Subsequent bodies belong to the arm, not the outer sibling chain.
+        if arm == n:
+            arm = ir_next(c, body)
+        else:
+            arm = ir_next(c, arm)
+    ir_edge(c, join)
+    ir_merge(c, join, state)
+
+fn ir_cycle(mut c: IrBuilder, n: Int):
+    let a = ir_first(c, n)
+    let tag = c.tree[n]
+    let initial = ir_snapshot(c.env)
+    let depth = initial.keys.len()
+    let pre = c.block
+    let header = ir_new_block(c.graph)
+    let body = ir_new_block(c.graph)
+    let done = ir_new_block(c.graph)
+    let finish = ir_target(done, depth)
+    let again = ir_target(header, depth)
+    let frame = c.graph
+    frame.loops.push(IrLoop(pre, header, done))
+    var iter = 0
+    var code = a
+    if tag == P_FOR:
+        let src = ir_expr(c, ir_next(c, a))
+        iter = ir_emit(c, "iter", "", [src], n)
+        code = ir_next(c, ir_next(c, a))
+    elif tag == P_WHILE:
+        code = ir_next(c, a)
+    ir_edge(c, again)
+    ir_start(c, header, initial)
+    var current = c.env
+    let phis = ir_ints()
+    for i in 0..depth:
+        let v = current.values[i]
+        if v > 0:
+            let id = ir_phi(c.graph, header, again.edges, i, c.graph.code[v].ty)
+            current.values[i] = id
+        phis.push(current.values[i])
+    if tag == P_LOOP:
+        ir_term(c, "jump", 0, body, -1)
+    else:
+        var test = 0
+        if tag == P_FOR:
+            test = ir_emit(c, "has_next", "", [iter], n)
+        else:
+            test = ir_expr(c, a)
+        ir_term(c, "branch", test, body, done)
+        finish.edges.push(IrEdge(c.block, ir_snapshot(current)))
+    c.block = body
+    c.breaks.push(finish)
+    c.continues.push(again)
+    if tag == P_FOR:
+        let next = ir_emit(c, "next", "", [iter], a)
+        ir_store(c, a, next, true, false)
+    ir_block(c, code)
+    ir_unwind(c, depth)
+    ir_edge(c, again)
+    c.breaks.pop()
+    c.continues.pop()
+    for i in 0..depth:
+        if phis[i] != 0:
+            let p = frame.code[phis[i]]
+            for j in 1..again.edges.len():
+                let edge = again.edges[j]
+                p.incoming.push(edge.pred)
+                p.args.push(edge.state.values[i])
+    ir_merge(c, finish, initial)
+
+fn ir_pattern(c: IrBuilder, pattern: Int, value: Int):
+    let tag = c.tree[pattern]
+    let key = ir_word(c, pattern)
+    if tag == P_NAME and key != "_" and key != "none":
+        ir_bind(c, key, value, "", pattern)
+    elif tag == P_CALL or tag == P_TUPLE:
+        var field = ir_first(c, pattern)
+        if tag == P_CALL:
+            field = ir_next(c, field)
+        var i = 0
+        while field != 0:
+            let pos = ir_num(c, i, 0)
+            let part = ir_emit(c, "extract", "", [value, pos], field)
+            ir_pattern(c, field, part)
+            field = ir_next(c, field)
+            i = i + 1
+
+fn ir_match(mut c: IrBuilder, n: Int):
+    let state = ir_snapshot(c.env)
+    let join = ir_target(ir_new_block(c.graph), state.keys.len())
+    let a = ir_first(c, n)
+    let x = ir_expr(c, a)
+    var arm = ir_next(c, a)
+    while arm != 0:
+        let pattern = ir_first(c, arm)
+        let yes = ir_new_block(c.graph)
+        let no = ir_new_block(c.graph)
+        var name = ir_word(c, pattern)
+        if c.tree[pattern] == P_CALL:
+            name = ir_name(c, ir_first(c, pattern))
+        let ok = ir_push(c.graph, c.block, "pattern", name, "Bool", 0, [x], c.tree[pattern + 3])
+        ir_term(c, "branch", ok, yes, no)
+        ir_start(c, yes, state)
+        ir_pattern(c, pattern, x)
+        let next = ir_next(c, pattern)
+        if c.tree[next] != P_BLOCK:
+            let pass = ir_new_block(c.graph)
+            ir_term(c, "branch", ir_expr(c, next), pass, no)
+            c.block = pass
+        let body = c.tree[arm + 7]
+        ir_block(c, body)
+        ir_edge(c, join)
+        ir_start(c, no, state)
+        arm = ir_next(c, arm)
+    ir_term(c, "unreachable", 0, -1, -1)
+    ir_merge(c, join, state)
+
+fn ir_try(mut c: IrBuilder, n: Int):
+    let state = ir_snapshot(c.env)
+    let depth = state.keys.len()
+    let rescue = ir_target(ir_new_block(c.graph), depth)
+    let join = ir_target(ir_new_block(c.graph), depth)
+    c.handlers.push(rescue)
+    let body = ir_first(c, n)
+    ir_block(c, body)
+    ir_edge(c, join)
+    c.handlers.pop()
+    ir_merge(c, rescue, state)
+    let handler = ir_next(c, body)
+    if ir_open(c) and handler != 0:
+        let body = c.tree[handler + 7]
+        let binding = ir_first(c, handler)
+        if binding != body:
+            let error = ir_emit(c, "caught", "", ir_ints(), binding)
+            ir_pattern(c, binding, error)
+        ir_block(c, body)
+        ir_edge(c, join)
+    ir_merge(c, join, state)
+
+fn ir_block(mut c: IrBuilder, block: Int):
+    let mark = c.env.keys.len()
+    var n = ir_first(c, block)
+    while n != 0 and ir_open(c):
+        let tag = c.tree[n]
+        let a = ir_first(c, n)
+        if tag == P_BIND or tag == P_ASSIGN:
+            let rhs = c.tree[n + 7]
+            let x = ir_expr(c, rhs)
+            var dest = n
+            if tag == P_ASSIGN:
+                dest = a
+            ir_store(c, dest, x, tag == P_BIND or c.tree[n + 6] != 0, c.tree[rhs] == P_NAME)
+        elif tag == P_RETURN or tag == P_RAISE:
+            var x = 0
+            if a != 0:
+                x = ir_expr(c, a)
+            if tag == P_RAISE and c.handlers.len() > 0:
+                let rescue = c.handlers[c.handlers.len() - 1]
+                ir_emit(c, "error", "", [x], n)
+                let depth = rescue.depth
+                ir_unwind(c, depth)
+                ir_edge(c, rescue)
+            else:
+                if c.tree[a] == P_NAME and ir_managed(c, ir_type(c, a)) and not c.graph.unique:
+                    ir_emit(c, "retain", "", [x], a)
+                ir_unwind(c, 0)
+                if tag == P_RETURN:
+                    ir_term(c, "return", x, -1, -1)
+                else:
+                    ir_term(c, "raise", x, -1, -1)
+        elif tag == P_IF:
+            ir_branch(c, n)
+        elif tag == P_WHILE or tag == P_LOOP or tag == P_FOR:
+            ir_cycle(c, n)
+        elif tag == P_BREAK or tag == P_CONTINUE:
+            if c.breaks.len() > 0:
+                var target = c.breaks[c.breaks.len() - 1]
+                if tag == P_CONTINUE:
+                    target = c.continues[c.continues.len() - 1]
+                let depth = target.depth
+                ir_unwind(c, depth)
+                ir_edge(c, target)
+            else:
+                ir_term(c, "invalid", 0, -1, -1)
+        elif tag == P_DEFER:
+            ir_bind(c, "", 0, "defer", a)
+        elif tag == P_REGION:
+            let arena = ir_emit(c, "region.enter", ir_word(c, n), ir_ints(), n)
+            let size = c.env.keys.len()
+            ir_bind(c, ir_word(c, n), arena, "region.leave", n)
+            ir_block(c, a)
+            ir_unwind(c, size)
+        elif tag == P_UNSAFE or tag == P_COMPTIME:
+            ir_block(c, a)
+        elif tag == P_MATCH:
+            ir_match(c, n)
+        elif tag == P_TRY:
+            ir_try(c, n)
+        elif tag == P_EXPRESSION:
+            let result = ir_expr(c, a)
+            ir_dispose(c, ir_cleanup(c, ir_type(c, a)), result, n)
+        elif tag == P_YIELD:
+            ir_emit(c, "yield", "", [ir_expr(c, a)], n)
+        n = ir_next(c, n)
+    ir_unwind(c, mark)
+
+fn ir_function(graphs: Vec[IrGraph], tokens: Lexed, nodes: Vec[Int], info: Semantic, n: Int, drops: Map[String, Bool], value_types: Map[String, Int], unique: Bool, symbol: String, substitutions: Map[String, String]) -> IrGraph:
+    let pos = nodes[n + 3]
+    let g = IrGraph(symbol, pos, unique, Vec[IrValue].new(), Vec[IrBlock].new(), Vec[IrLoop].new())
+    let b = ir_new_block(g)
+    g.code.push(IrValue("none", "", "", 0, ir_ints(), ir_ints(), -1, 0, false))
+    var c = IrBuilder(tokens, nodes, info, g, b, ir_state(), Vec[IrTarget].new(), Vec[IrTarget].new(), Vec[IrTarget].new(), drops, value_types, substitutions, graphs)
+    var param = nodes[n + 4]
+    while param != 0:
+        if nodes[param] == P_PARAM:
+            let name = ir_word(c, param)
+            let x = ir_emit(c, "param", name, ir_ints(), param)
+            var release = ""
+            if info.borrows[param] == 3:
+                release = ir_cleanup(c, ir_type(c, param))
+            ir_bind(c, name, x, release, param)
+        param = nodes[param + 5]
+    let body = nodes[n + 7]
+    ir_block(c, body)
+    if ir_open(c):
+        ir_term(c, "return", 0, -1, -1)
+    return g
+
+fn lower(tokens: Lexed, nodes: Vec[Int], info: Semantic, root: Int) -> Vec[IrGraph]:
+    let all: Vec[IrGraph] = Vec.new()
+    let drops: Map[String, Bool] = Map.new()
+    let value_types: Map[String, Int] = Map.new()
+    var owners = [""] * nodes.len()
+    var unique = false
+    var i = 8
+    while i < nodes.len():
+        if nodes[i] == P_STRUCT or nodes[i] == P_ENUM:
+            value_types.insert(tokens.words[nodes[i + 3]], i)
+        if nodes[i] == P_IMPL or nodes[i] == P_STRUCT or nodes[i] == P_CLASS or nodes[i] == P_TRAIT:
+            var m = nodes[i + 4]
+            while m != 0:
+                if nodes[m] == P_FN:
+                    owners[m] = info.types[i]
+                if nodes[m] == P_FN and tokens.words[nodes[m + 3]] == "__drop__":
+                    let owner = s_head(info.types[i])
+                    var on_heap = false
+                    var j = 8
+                    while j < nodes.len():
+                        if nodes[j] == P_CLASS and tokens.words[nodes[j + 3]] == owner:
+                            on_heap = true
+                        j = j + 8
+                    drops.insert(owner, on_heap)
+                m = nodes[m + 5]
+        if nodes[i] == P_MOD and tokens.words[nodes[i + 3]] == "module":
+            unique = true
+        i = i + 8
+    i = 8
+    while i < nodes.len():
+        if nodes[i] == P_FN and nodes[nodes[i + 7]] == P_BLOCK:
+            let linear = unique or nodes[i + 6] / 8 % 2 == 1
+            var emitted = false
+            for name in info.instances:
+                if s_get(info.definitions, name) == i:
+                    match info.substitutions.get(name):
+                        case Some(vars):
+                            all.push(ir_function(all, tokens, nodes, info, i, drops, value_types, linear, name, vars))
+                            emitted = true
+                        case none:
+                            continue
+            if not emitted:
+                var name = tokens.words[nodes[i + 3]]
+                if owners[i] != "":
+                    name = owners[i] + "." + name
+                all.push(ir_function(all, tokens, nodes, info, i, drops, value_types, linear, name, Map.new()))
+        i = i + 8
+    return all
+
+fn ir_escape(value: String) -> String:
+    let s = std.str.replace(value, "%", "%25")
+    let t = std.str.replace(s, "\n", "%0A")
+    return std.str.replace(std.str.replace(t, "\r", "%0D"), "\t", "%09")
+
+fn ir_dump(g: IrGraph):
+    print(f"F\t{g.position}\t{g.name}\t{g.unique}")
+    for b in 0..g.blocks.len():
+        let block = g.blocks[b]
+        if not block.live:
+            continue
+        print(f"B\t{b}\t{block.term}\t{block.test}\t{block.yes}\t{block.no}")
+        for id in block.body:
+            let x = g.code[id]
+            if not x.live:
+                continue
+            var line = f"I\t{id}\t{x.op}\t{ir_escape(x.text)}\t{x.immediate}\t{x.site}\t{x.ty}"
+            for i in 0..x.args.len():
+                if x.op == "phi":
+                    line = line + f"\t{x.incoming[i]}:{x.args[i]}"
+                else:
+                    line = line + f"\t{x.args[i]}"
+            print(line)
+    print("Z")
+
+fn ir_verify(g: IrGraph) -> Bool:
+    let n = g.blocks.len()
+    let count = g.code.len()
+    if n == 0 or count == 0 or not g.blocks[0].live:
+        return false
+    var defined = [0] * count
+    for i in 0..n:
+        let b = g.blocks[i]
+        if not b.live:
+            continue
+        if b.test < 0 or b.test >= count or b.test != 0 and not g.code[b.test].live:
+            return false
+        if b.term == "branch":
+            if b.test == 0 or b.yes < 0 or b.no < 0:
+                return false
+        elif b.term == "jump":
+            if b.yes < 0 or b.no != -1 or b.test != 0:
+                return false
+        elif b.term != "return" and b.term != "raise" and b.term != "unreachable":
+            return false
+        elif b.yes != -1 or b.no != -1:
+            return false
+        if b.yes >= n or b.no >= n:
+            return false
+        if b.yes >= 0 and not g.blocks[b.yes].live or b.no >= 0 and not g.blocks[b.no].live:
+            return false
+        var preds = 0
+        for p in g.blocks:
+            if p.live and (p.yes == i or p.no == i):
+                preds = preds + 1
+        for v in b.body:
+            if v <= 0 or v >= count:
+                return false
+            let x = g.code[v]
+            if not x.live:
+                continue
+            if x.home != i or defined[v] != 0:
+                return false
+            defined[v] = 1
+            if x.op == "phi":
+                if x.args.len() != preds or x.incoming.len() != preds:
+                    return false
+                var seen = [0] * n
+                for block in x.incoming:
+                    if block < 0 or block >= n or seen[block] == 1:
+                        return false
+                    let pred = g.blocks[block]
+                    if not pred.live or pred.yes != i and pred.no != i:
+                        return false
+                    seen[block] = 1
+            if g.unique and (x.op == "retain" or x.op == "release"):
+                return false
+            for arg in x.args:
+                if arg < 0 or arg >= count or arg == 0 and x.op != "phi":
+                    return false
+                if arg != 0 and not g.code[arg].live:
+                    return false
+    for id in 1..count:
+        if g.code[id].live and defined[id] == 0:
+            return false
+    return true

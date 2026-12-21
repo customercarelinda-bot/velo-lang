@@ -1,0 +1,44 @@
+@repr(C)
+enum Mode:
+    Zed
+    Alpha
+
+@repr(C)
+struct Pair:
+    left: i32
+    right: f32
+
+@repr(C)
+struct Packet:
+    code: i8
+    pad: i16
+    pair: Pair
+    weight: f64
+    mode: Mode
+
+@link(r"LIBRARY")
+extern "C" fn adjust(value: Pair, by: i16) -> Pair
+@link(r"LIBRARY")
+extern "C" fn transform(packet: Packet, ref other: Pair, mut out: Pair) -> Packet
+@link(r"LIBRARY")
+extern "C" fn next_mode(x: Mode) -> Mode
+@link(r"LIBRARY")
+extern "C" fn scale(x: f32) -> f32
+
+fn show(mode: Mode) -> Int:
+    match mode:
+        case Mode.Zed:
+            return 1
+        case Mode.Alpha:
+            return 2
+
+fn main():
+    let p = Pair(-4, 1.25)
+    var out = Pair(0, 0.0)
+    unsafe:
+        let pair = adjust(p, -2)
+        let packet = Packet(-5, 125, pair, 3.0, Mode.Zed)
+        let changed = transform(packet, ref p, out)
+        print(f"{pair.left} {pair.right} {changed.weight} {out.left} {out.right}")
+        print(f"{show(changed.mode)} {show(next_mode(Mode.Alpha))} {scale(-2.0)}")
+        print(f"{packet.code} {packet.pad} {packet.pair.left} {show(packet.mode)}")

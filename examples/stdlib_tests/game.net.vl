@@ -1,0 +1,133 @@
+# Real loopback TCP and UDP, with no window or external services.
+from std.game.net import NetServer, NetClient, decode, encode, lerp_state, last_error
+from std.time import sleep_ms
+from std.test import assert, assert_eq
+
+struct Pose:
+    x: Float
+    y: Float
+    frame: Int
+    name: String
+    jumping: Bool
+
+enum Signal:
+    Ready(Int)
+    Pause
+
+fn wait_handshake(s: NetServer, c: NetClient):
+    for i in 0..2000:
+        s.poll()
+        c.poll()
+        if c.connected() and c.udp_ready() and c.ping_ms() >= 0:
+            return
+        sleep_ms(1)
+    assert(false)
+
+fn exchange() -> Result[Int, String]:
+    let bad = NetServer.listen("127.0.0.1", -7)
+    assert(not bad.valid() and last_error() != "")
+    let server = NetServer.listen("127.0.0.1", 0)
+    assert(server.valid() and server.port() > 0)
+    let a = NetClient.connect("127.0.0.1", server.port(), room: "blue")
+    let b = NetClient.connect("127.0.0.1", server.port(), room: "green")
+    defer:
+        a.close()
+        b.close()
+        server.close()
+    assert(a.valid() and b.valid())
+    wait_handshake(server, a)
+    wait_handshake(server, b)
+    assert(a.peer_id() != b.peer_id())
+    assert_eq(server.peers("blue"), 1)
+    assert_eq(server.peers("green"), 1)
+    assert(a.send(Signal.Ready(42)))
+    for i in 0..2000:
+        a.poll()
+        if server.poll() > 0:
+            break
+        sleep_ms(1)
+    let hello = server.recv()
+    assert(hello.ok and not hello.udp and hello.peer == a.peer_id())
+    assert_eq(hello.room, "blue")
+    let signal = decode[Signal](hello.data)?
+    match signal:
+        case Signal.Ready(n):
+            assert_eq(n, 42)
+        case Signal.Pause:
+            assert(false)
+    assert(server.send(hello.peer, Signal.Pause))
+    for i in 0..2000:
+        server.poll()
+        if a.poll() > 0:
+            break
+        sleep_ms(1)
+    let ack = a.recv()
+    assert(ack.ok and not ack.udp)
+    let paused = decode[Signal](ack.data)?
+    match paused:
+        case Signal.Pause:
+            assert(true)
+        case Signal.Ready(n):
+            assert(false)
+    let pose = Pose(10.5, 25.25, 73, "星港", true)
+    assert(a.send(pose, udp: true))
+    for i in 0..2000:
+        a.poll()
+        if server.poll() > 0:
+            break
+        sleep_ms(1)
+    let packet = server.recv()
+    assert(packet.ok and packet.udp and packet.peer == a.peer_id())
+    let p = decode[Pose](packet.data)?
+    assert(p.x == pose.x and p.y == pose.y and p.frame == 73)
+    assert(p.name == "星港" and p.jumping)
+    assert(server.broadcast(p, room: packet.room, udp: true))
+    for i in 0..2000:
+        server.poll()
+        b.poll()
+        if a.poll() > 0:
+            break
+        sleep_ms(1)
+    let echo = a.recv()
+    assert(echo.ok and echo.udp and echo.data == encode(pose))
+    assert(not b.recv().ok)
+    match decode[Pose](hello.data):
+        case Ok(other):
+            assert(false)
+        case Err(reason):
+            assert(reason != "")
+    assert(b.join("blue"))
+    wait_handshake(server, b)
+    assert_eq(b.room(), "blue")
+    assert_eq(server.peers("blue"), 2)
+    assert(server.broadcast_raw(packet.data, "blue"))
+    for i in 0..2000:
+        server.poll()
+        if a.poll() > 0 and b.poll() > 0:
+            break
+        sleep_ms(1)
+    assert(a.recv().data == echo.data)
+    assert(b.recv().data == echo.data)
+    let peer = a.peer_id()
+    a.close()
+    for i in 0..2000:
+        server.poll()
+        if server.peers("blue") == 1:
+            break
+        sleep_ms(1)
+    assert_eq(server.disconnected(), peer)
+    assert_eq(server.disconnected(), 0)
+    assert(not a.valid() and not a.connected())
+    return Ok(1)
+
+fn main():
+    assert(lerp_state(4.0, 8.0, 0.5) == 6.0)
+    assert(lerp_state(4.0, 8.0, -1.0) == 4.0)
+    assert(lerp_state(4.0, 8.0, 1.5) == 8.0)
+    match exchange():
+        case Ok(n):
+            assert_eq(n, 1)
+        case Err(message):
+            println(message)
+            assert(false)
+    println("std.game.net ok")

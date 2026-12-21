@@ -1,0 +1,157 @@
+from std.ai import FSM, BehaviorTree, Sequence, Selector, Condition, Action
+from std.ai import QLearningAgent, SeededRng, PerlinNoise, SimplexNoise, WfcGenerator
+from std.img import Image
+from std.test import assert, assert_eq, assert_near
+import std.fs
+
+@test
+fn check_fsm():
+    let guard = FSM.new()
+    assert_eq(guard.state(), "patrol")
+    assert_eq(guard.update(true, false), "chase")
+    assert_eq(guard.update(true, true), "attack")
+    assert_eq(guard.update(true, false), "chase")
+    assert_eq(guard.update(false, true), "patrol")
+    let door = FSM.new("closed").on("closed", "open", "opened").on("opened", "shut", "closed")
+    assert_eq(door.send("blocked"), "closed")
+    assert_eq(door.send("open"), "opened")
+    assert_eq(door.send("shut"), "closed")
+
+class Guard:
+    visible: Bool
+    attacks: Int
+    patrols: Int
+
+impl Guard:
+    fn shoot(self) -> Bool:
+        self.attacks = self.attacks + 1
+        return true
+
+    fn patrol(self) -> Bool:
+        self.patrols = self.patrols + 1
+        return true
+
+@test
+fn check_behavior_tree():
+    var guard = Guard(false, 0, 0)
+    let combat = Sequence([Condition(lambda () => guard.visible), Action(lambda () => guard.shoot())])
+    let root: BehaviorTree = Selector([combat, Action(lambda () => guard.patrol())])
+    assert(root.tick())
+    assert_eq(guard.attacks, 0)
+    assert_eq(guard.patrols, 1)
+    guard.visible = true
+    assert(root.tick())
+    assert_eq(guard.attacks, 1)
+    assert_eq(guard.patrols, 1)
+    let blocked = Sequence([Condition(lambda () => false), Action(lambda () => guard.shoot())])
+    assert(not blocked.tick())
+    assert_eq(guard.attacks, 1)
+
+@test
+fn check_policy():
+    try:
+        let base = fs.make_temp_dir()?
+        let path = fs.join(base, "policy.bin")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(base)
+        let agent = QLearningAgent.new(3, 2, alpha: 0.5, gamma: 0.9, epsilon: 0.25, seed: 42)
+        for i in 0..60:
+            agent.train(1, 1, 10.0, 2, terminal: true)
+            agent.train(0, 1, -1.0, 1)
+            agent.train(0, 0, -2.0, 0, terminal: true)
+        assert_eq(agent.best_action(0), 1)
+        assert_near(agent.q_value(0, 1), 8.0, 0.0000001)
+        agent.choose_action(0)
+        agent.save(path)?
+        let loaded = QLearningAgent.load(path)?
+        assert_eq(loaded.best_action(1), 1)
+        assert_near(loaded.q_value(0, 1), agent.q_value(0, 1), 0.0)
+        for i in 0..24:
+            assert_eq(loaded.choose_action(0), agent.choose_action(0))
+        fs.write_text(path, "bad policy")?
+        match QLearningAgent.load(path):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+    catch message:
+        print(message)
+        assert(false)
+
+@test
+fn check_terrain():
+    let a = SeededRng.new(-10)
+    let b = SeededRng.new(-10)
+    for i in 0..24:
+        assert_eq(a.next_u64(), b.next_u64())
+        assert_near(a.random(), b.random(), 0.0)
+        let value = a.range(-10, 30)
+        assert_eq(value, b.range(-10, 30))
+        assert(value >= -10 and value < 30)
+    let hills = PerlinNoise.new(23)
+    let detail = SimplexNoise.new(7)
+    let hills2 = PerlinNoise.new(23)
+    let detail2 = SimplexNoise.new(7)
+    assert_near(hills.sample3d(0.4, 3.3, -0.2), hills2.sample3d(0.4, 3.3, -0.2), 0.0)
+    assert_near(detail.sample3d(1.1, 2.7, 0.5), detail2.sample3d(1.1, 2.7, 0.5), 0.0)
+    let map_image = Image.new(32, 24)
+    var water = 0
+    var v = -0.25
+    for y in 0..24:
+        var u = 0.1
+        for x in 0..32:
+            let height = hills.sample2d(u, v) + 0.3 * detail.sample2d(u * 3.0, v * 3.0)
+            let copy = hills2.sample2d(u, v) + 0.3 * detail2.sample2d(u * 3.0, v * 3.0)
+            assert_near(height, copy, 0.0)
+            if height < 0.0:
+                water = water + 1
+                map_image.set_pixel(x, y, 0x2288bbff)
+            else:
+                map_image.set_pixel(x, y, 0x77aa44ff)
+            u = u + 0.1
+        v = v + 0.1
+    assert(water > 0 and water < 768)
+    try:
+        let base = fs.make_temp_dir()?
+        let path = fs.join(base, "terrain.png")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(base)
+        map_image.try_save(path)?
+        let loaded = Image.try_open(path)?
+        assert_eq(loaded.width(), 32)
+        assert_eq(loaded.height(), 24)
+        for y in 0..24:
+            for x in 0..32:
+                assert_eq(loaded.get_pixel(x, y), map_image.get_pixel(x, y))
+    catch message:
+        print(message)
+        assert(false)
+
+@test
+fn check_wfc():
+    let rules = WfcGenerator.new(10, 9, 2).forbid(0, 0).forbid(1, 1).pin(0, 0, 1)
+    try:
+        let board = rules.generate(15)?
+        assert_eq(board.len(), 90)
+        for y in 0..9:
+            for x in 0..10:
+                assert_eq(board[y * 10 + x], 1 - (x + y) % 2)
+        rules.pin(1, 0, 1)
+        match rules.generate(15):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+    catch message:
+        print(message)
+        assert(false)
+
+fn main():
+    check_fsm()
+    check_behavior_tree()
+    check_policy()
+    check_terrain()
+    check_wfc()
+    print("std.ai ok")

@@ -1,0 +1,10 @@
+@extern("velo_std_iter_snapshot")
+fn take_snapshot[T](items: Vec[T]) -> Iterator[T]
+
+### Copy value elements before transferring the private buffer to the cursor.
+pub fn from_vec[T](values: Vec[T]) -> Iterator[T]:
+    return take_snapshot([value for value in values])
+
+### Number of remaining snapshot elements. Lazy generators report a lower bound of zero.
+@extern("velo_std_iter_remaining")
+pub fn remaining[T](ref items: Iterator[T]) -> Int

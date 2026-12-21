@@ -1,0 +1,22 @@
+from std.str import parse_int
+
+let totals: Map[String, Int] = Map.new()
+try:
+    for i in 0..scan.i64():
+        line = scan.str()
+        key = line[:8]
+        value = parse_int(line[9:])?
+        match totals.get(key):
+            case Some(previous):
+                totals.insert(key, previous + value)
+            case none:
+                totals.insert(key, value)
+catch error:
+    println(error)
+    return
+
+var checksum = len(totals)
+for (_, total) in totals:
+    x = total % 10000019
+    checksum = checksum + x * x
+println(checksum)

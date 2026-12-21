@@ -1,0 +1,231 @@
+@extern("velo_std_ai_fsm_new")
+fn fsm_new(initial: String) -> FSM
+
+@extern("velo_std_ai_fsm_on")
+fn fsm_on(machine: FSM, source: String, event: String, target: String) -> FSM
+
+@extern("velo_std_ai_fsm_state")
+fn fsm_state(machine: FSM) -> String
+
+@extern("velo_std_ai_fsm_send")
+fn fsm_send(machine: FSM, event: String) -> String
+
+impl FSM:
+    ### A guard starts in patrol. Pass a different state name to build a custom machine.
+    ### ```velo @test
+    ### from std.ai import FSM
+    ### from std.test import assert_eq
+    ### let guard = FSM.new()
+    ### assert_eq(guard.update(true, false), "chase")
+    ### assert_eq(guard.update(true, true), "attack")
+    ### assert_eq(guard.update(false, false), "patrol")
+    ### ```
+    pub fn new(initial: String = "patrol") -> Self:
+        let machine = fsm_new(initial)
+        if initial == "patrol" or initial == "chase" or initial == "attack":
+            machine.on("patrol", "seen", "chase").on("patrol", "near", "attack")
+            machine.on("chase", "near", "attack").on("chase", "lost", "patrol")
+            machine.on("attack", "lost", "patrol").on("attack", "seen", "chase")
+        return machine
+
+    ### Add or replace one transition. An unknown event leaves the state unchanged.
+    pub fn on(ref self, source: String, event: String, target: String) -> Self:
+        return fsm_on(self, source, event, target)
+
+    pub fn state(ref self) -> String:
+        return fsm_state(self)
+
+    pub fn send(ref self, event: String) -> String:
+        return fsm_send(self, event)
+
+    ### Translate perception into lost, near or seen. Return the new state.
+    pub fn update(ref self, visible: Bool, in_range: Bool) -> String:
+        if not visible:
+            return self.send("lost")
+        if in_range:
+            return self.send("near")
+        return self.send("seen")
+
+### A synchronous, reactive behavior tree. Every tick starts at the root.
+pub class BehaviorTree:
+    evaluate: fn() -> Bool
+
+impl BehaviorTree:
+    pub fn tick(ref self) -> Bool:
+        let evaluate = self.evaluate
+        return evaluate()
+
+### Test a predicate each time control reaches this leaf.
+pub fn Condition(predicate: fn() -> Bool) -> BehaviorTree:
+    return BehaviorTree(predicate)
+
+### Run a game action. Return true on success or false to let a selector fall back.
+pub fn Action(run: fn() -> Bool) -> BehaviorTree:
+    return BehaviorTree(run)
+
+fn tick_sequence(children: Vec[BehaviorTree]) -> Bool:
+    for child in children:
+        if not child.tick():
+            return false
+    return true
+
+fn tick_selector(children: Vec[BehaviorTree]) -> Bool:
+    for child in children:
+        if child.tick():
+            return true
+    return false
+
+### Evaluate children in order until the first failure.
+pub fn Sequence(children: Vec[BehaviorTree]) -> BehaviorTree:
+    return BehaviorTree(lambda () => tick_sequence(children))
+
+### Evaluate alternatives in order until the first success.
+pub fn Selector(children: Vec[BehaviorTree]) -> BehaviorTree:
+    return BehaviorTree(lambda () => tick_selector(children))
+
+@extern("velo_std_ai_q_new")
+fn q_new(states: Int, actions: Int, alpha: Float, gamma: Float, epsilon: Float, seed: Int) -> QLearningAgent
+
+@extern("velo_std_ai_q_value")
+fn q_read(agent: QLearningAgent, state: Int, action: Int) -> Float
+
+@extern("velo_std_ai_q_choose")
+fn q_choose(agent: QLearningAgent, state: Int) -> Int
+
+@extern("velo_std_ai_q_best")
+fn q_best(agent: QLearningAgent, state: Int) -> Int
+
+@extern("velo_std_ai_q_train")
+fn q_train(agent: QLearningAgent, state: Int, action: Int, reward: Float, next_state: Int, terminal: Bool) -> Float
+
+@extern("velo_std_ai_q_save")
+fn q_save(agent: QLearningAgent, path: String) -> Result[Unit, String]
+
+@extern("velo_std_ai_q_load")
+fn q_load(path: String) -> Result[QLearningAgent, String]
+
+impl QLearningAgent:
+    ### Zero-based state and action IDs, up to 4194304 table entries.
+    ### The learning rate alpha, discount gamma and exploration chance epsilon are in [0, 1].
+    pub fn new(states: Int, actions: Int, alpha: Float = 0.1, gamma: Float = 0.95, epsilon: Float = 0.1, seed: Int = 0) -> Self:
+        return q_new(states, actions, alpha, gamma, epsilon, seed)
+
+    pub fn q_value(ref self, state: Int, action: Int) -> Float:
+        return q_read(self, state, action)
+
+    ### Epsilon-greedy action for training.
+    pub fn choose_action(ref self, state: Int) -> Int:
+        return q_choose(self, state)
+
+    ### Greedy action for play. Ties select the lowest action ID.
+    pub fn best_action(ref self, state: Int) -> Int:
+        return q_best(self, state)
+
+    ### Learn one transition and return the updated Q value. Terminal steps ignore next_state.
+    pub fn train(ref self, state: Int, action: Int, reward: Float, next_state: Int, terminal: Bool = false) -> Float:
+        return q_train(self, state, action, reward, next_state, terminal)
+
+    ### Versioned binary checkpoint with the entire table, parameters and exploration state.
+    pub fn save(ref self, path: String) -> Result[Unit, String]:
+        return q_save(self, path)
+
+    pub fn load(path: String) -> Result[QLearningAgent, String]:
+        return q_load(path)
+
+@extern("velo_std_ai_rng_new")
+fn rng_new(seed: Int) -> SeededRng
+
+@extern("velo_std_ai_rng_next")
+fn rng_next(rng: SeededRng) -> UInt
+
+@extern("velo_std_ai_rng_random")
+fn rng_random(rng: SeededRng) -> Float
+
+@extern("velo_std_ai_rng_range")
+fn rng_range(rng: SeededRng, low: Int, high: Int) -> Int
+
+impl SeededRng:
+    ### Independent SplitMix64 stream for repeatable simulation.
+    pub fn new(seed: Int) -> Self:
+        return rng_new(seed)
+
+    pub fn next_u64(ref self) -> UInt:
+        return rng_next(self)
+
+    ### Uniform sample in [0, 1).
+    pub fn random(ref self) -> Float:
+        return rng_random(self)
+
+    ### Uniform integer in [low, high).
+    pub fn range(ref self, low: Int, high: Int) -> Int:
+        return rng_range(self, low, high)
+
+@extern("velo_std_ai_perlin_new")
+fn perlin_new(seed: Int) -> PerlinNoise
+
+@extern("velo_std_ai_perlin_2d")
+fn perlin_2d(noise: PerlinNoise, x: Float, y: Float) -> Float
+
+@extern("velo_std_ai_perlin_3d")
+fn perlin_3d(noise: PerlinNoise, x: Float, y: Float, z: Float) -> Float
+
+impl PerlinNoise:
+    ### Seeded gradient noise. Sample fractional positions between lattice points.
+    pub fn new(seed: Int) -> Self:
+        return perlin_new(seed)
+
+    pub fn sample2d(ref self, x: Float, y: Float) -> Float:
+        return perlin_2d(self, x, y)
+
+    pub fn sample3d(ref self, x: Float, y: Float, z: Float) -> Float:
+        return perlin_3d(self, x, y, z)
+
+@extern("velo_std_ai_simplex_new")
+fn simplex_new(seed: Int) -> SimplexNoise
+
+@extern("velo_std_ai_simplex_2d")
+fn simplex_2d(noise: SimplexNoise, x: Float, y: Float) -> Float
+
+@extern("velo_std_ai_simplex_3d")
+fn simplex_3d(noise: SimplexNoise, x: Float, y: Float, z: Float) -> Float
+
+impl SimplexNoise:
+    ### Seeded gradient noise on triangles (2D) and tetrahedra (3D).
+    pub fn new(seed: Int) -> Self:
+        return simplex_new(seed)
+
+    pub fn sample2d(ref self, x: Float, y: Float) -> Float:
+        return simplex_2d(self, x, y)
+
+    pub fn sample3d(ref self, x: Float, y: Float, z: Float) -> Float:
+        return simplex_3d(self, x, y, z)
+
+@extern("velo_std_ai_wfc_new")
+fn wfc_new(width: Int, height: Int, tiles: Int) -> WfcGenerator
+
+@extern("velo_std_ai_wfc_forbid")
+fn wfc_forbid(grid: WfcGenerator, a: Int, b: Int) -> WfcGenerator
+
+@extern("velo_std_ai_wfc_pin")
+fn wfc_pin(grid: WfcGenerator, x: Int, y: Int, tile: Int) -> WfcGenerator
+
+@extern("velo_std_ai_wfc_generate")
+fn wfc_generate(grid: WfcGenerator, seed: Int) -> Result[Vec[Int], String]
+
+impl WfcGenerator:
+    ### Up to 262144 cells and 1..64 equally weighted tiles numbered from zero.
+    pub fn new(width: Int, height: Int, tiles: Int) -> Self:
+        return wfc_new(width, height, tiles)
+
+    ### All neighbours are initially legal. Ban a pair in both directions on both axes.
+    pub fn forbid(ref self, a: Int, b: Int) -> Self:
+        return wfc_forbid(self, a, b)
+
+    ### Fix a cell before collapse. A later pin replaces the earlier value.
+    pub fn pin(ref self, x: Int, y: Int, tile: Int) -> Self:
+        return wfc_pin(self, x, y, tile)
+
+    ### Return row-major tiles at y * width + x. Each call starts from the pins.
+    ### A contradictory collapse returns Err. Another seed can choose a different branch.
+    pub fn generate(ref self, seed: Int) -> Result[Vec[Int], String]:
+        return wfc_generate(self, seed)

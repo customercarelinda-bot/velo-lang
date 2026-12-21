@@ -1,0 +1,2 @@
+*.vl text eol=lf
+*.wasm binary

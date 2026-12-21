@@ -1,0 +1,13 @@
+from std.algo import SegTree, Fenwick, DSU
+
+var tree = SegTree.new([2, 3, 5, 7])
+tree.range_add(1, 4, 4)
+println(tree.range_sum(0, 4))
+
+var bit = Fenwick.from_vec([2, 3, 5, 7])
+bit.add(2, 4)
+println(bit.prefix_sum(3))
+
+var groups = DSU.new(4)
+groups.union(0, 3)
+println(groups.connected(0, 3))

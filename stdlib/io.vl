@@ -1,0 +1,228 @@
+### print is predeclared. println has the same newline convention.
+pub fn println[T](value: T) -> Unit where T: Display:
+    print(value)
+
+@extern("velo_std_io_write")
+fn write_text(value: String) -> Unit
+
+pub fn write[T](value: T) -> Unit where T: Display:
+    write_text(f"{value}")
+
+@extern("velo_std_io_read_line")
+pub fn read_line() -> Result[Option[String], String]
+
+@extern("velo_std_scanner_stdin")
+fn scanner_stdin() -> std.io.FastScanner
+
+@extern("velo_std_scanner_text")
+fn scanner_text(source: String) -> std.io.FastScanner
+
+@extern("velo_std_scanner_file")
+fn scanner_file(path: String) -> Result[std.io.FastScanner, String]
+
+@extern("velo_std_scanner_int")
+fn scanner_int(input: std.io.FastScanner) -> Int
+
+@extern("velo_std_scanner_ints")
+fn scanner_ints(input: std.io.FastScanner, n: Int) -> Vec[Int]
+
+@extern("velo_std_scanner_try_ints")
+fn scanner_try_ints(input: std.io.FastScanner, n: Int) -> Result[Vec[Int], String]
+
+@extern("velo_std_scanner_uint")
+fn scanner_uint(input: std.io.FastScanner) -> UInt
+
+@extern("velo_std_scanner_float")
+fn scanner_float(input: std.io.FastScanner) -> Float
+
+@extern("velo_std_scanner_token")
+fn scanner_token(input: std.io.FastScanner) -> String
+
+@extern("velo_std_scanner_try_int")
+fn scanner_try_int(input: std.io.FastScanner) -> Result[Option[Int], String]
+
+@extern("velo_std_scanner_try_token")
+fn scanner_try_token(input: std.io.FastScanner) -> Result[Option[String], String]
+
+@extern("velo_std_scanner_line")
+fn scanner_line(input: std.io.FastScanner) -> Result[Option[String], String]
+
+### next_* expects valid input. try_* distinguishes EOF from a malformed token.
+impl std.io.FastScanner:
+    pub fn new() -> Self:
+        return scanner_stdin()
+
+    pub fn stdin() -> Self:
+        return scanner_stdin()
+
+    pub fn from_string(source: String) -> Self:
+        return scanner_text(source)
+
+    pub fn open(path: String) -> Result[Self, String]:
+        return scanner_file(path)
+
+    pub fn next_int(ref self) -> Int:
+        return scanner_int(self)
+
+    ### A compile-time count above one returns a fixed tuple directly to caller slots.
+    @inline
+    pub fn next_i64(ref self, count: Int = 1) -> Int:
+        return scanner_int(self)
+
+    pub fn next_uint(ref self) -> UInt:
+        return scanner_uint(self)
+
+    pub fn next_float(ref self) -> Float:
+        return scanner_float(self)
+
+    pub fn next_string(ref self) -> String:
+        return scanner_token(self)
+
+    pub fn try_int(ref self) -> Result[Option[Int], String]:
+        return scanner_try_int(self)
+
+    pub fn try_string(ref self) -> Result[Option[String], String]:
+        return scanner_try_token(self)
+
+    pub fn read_line(ref self) -> Result[Option[String], String]:
+        return scanner_line(self)
+
+    ### Read exactly n integers in one buffered call.
+    pub fn ints(ref self, n: Int) -> Vec[Int]:
+        return scanner_ints(self, n)
+
+    pub fn try_ints(ref self, n: Int) -> Result[Vec[Int], String]:
+        return scanner_try_ints(self, n)
+
+@extern("velo_std_reader_stdin")
+fn reader_stdin() -> std.io.BufferedReader
+
+@extern("velo_std_reader_text")
+fn reader_text(source: String) -> std.io.BufferedReader
+
+@extern("velo_std_reader_file")
+fn reader_file(path: String) -> Result[std.io.BufferedReader, String]
+
+@extern("velo_std_reader_line")
+fn reader_line(input: std.io.BufferedReader) -> Result[Option[String], String]
+
+impl std.io.BufferedReader:
+    pub fn stdin() -> Self:
+        return reader_stdin()
+
+    pub fn from_string(source: String) -> Self:
+        return reader_text(source)
+
+    pub fn open(path: String) -> Result[Self, String]:
+        return reader_file(path)
+
+    pub fn read_line(ref self) -> Result[Option[String], String]:
+        return reader_line(self)
+
+    pub fn lines(ref self) -> Result[Vec[String], String]:
+        let out: Vec[String] = Vec.new()
+        loop:
+            match self.read_line()?:
+                case Some(line):
+                    out.push(line)
+                case none:
+                    return Ok(out)
+
+@extern("velo_std_fast_writer_stdout")
+fn fast_stdout() -> std.io.FastWriter
+
+@extern("velo_std_fast_writer_memory")
+fn fast_memory() -> std.io.FastWriter
+
+@extern("velo_std_fast_writer_file")
+fn fast_file(path: String) -> Result[std.io.FastWriter, String]
+
+@extern("velo_std_fast_writer_int")
+fn fast_integer(output: std.io.FastWriter, value: Int, newline: Bool) -> Unit
+
+@extern("velo_std_fast_writer_bytes")
+fn fast_bytes(output: std.io.FastWriter, value: String) -> Unit
+
+@extern("velo_std_fast_writer_flush")
+fn fast_flush(output: std.io.FastWriter) -> Unit
+
+@extern("velo_std_fast_writer_contents")
+fn fast_contents(output: std.io.FastWriter) -> String
+
+### 128 KiB streaming output. Integer writes do not materialize strings or Results.
+impl std.io.FastWriter:
+    pub fn new() -> Self:
+        return fast_stdout()
+
+    pub fn stdout() -> Self:
+        return fast_stdout()
+
+    pub fn memory() -> Self:
+        return fast_memory()
+
+    pub fn open(path: String) -> Result[Self, String]:
+        return fast_file(path)
+
+    @inline(always)
+    pub fn write_i64(ref self, value: Int):
+        fast_integer(self, value, false)
+
+    @inline(always)
+    pub fn writeln_i64(ref self, value: Int):
+        fast_integer(self, value, true)
+
+    @inline(always)
+    pub fn write(ref self, value: String):
+        fast_bytes(self, value)
+
+    pub fn flush(ref self):
+        fast_flush(self)
+
+    pub fn contents(ref self) -> String:
+        return fast_contents(self)
+
+@extern("velo_std_writer_stdout")
+fn writer_stdout() -> std.io.BufferedWriter
+
+@extern("velo_std_writer_memory")
+fn writer_memory() -> std.io.BufferedWriter
+
+@extern("velo_std_writer_file")
+fn writer_file(path: String) -> Result[std.io.BufferedWriter, String]
+
+@extern("velo_std_writer_bytes")
+fn writer_bytes(output: std.io.BufferedWriter, data: String) -> Result[Unit, String]
+
+@extern("velo_std_writer_int")
+fn writer_int(output: std.io.BufferedWriter, value: Int) -> Result[Unit, String]
+
+@extern("velo_std_writer_flush")
+fn writer_flush(output: std.io.BufferedWriter) -> Result[Unit, String]
+
+@extern("velo_std_writer_contents")
+fn writer_contents(output: std.io.BufferedWriter) -> Result[String, String]
+
+impl std.io.BufferedWriter:
+    pub fn stdout() -> Self:
+        return writer_stdout()
+
+    pub fn memory() -> Self:
+        return writer_memory()
+
+    pub fn create(path: String) -> Result[Self, String]:
+        return writer_file(path)
+
+    pub fn write(ref self, data: String) -> Result[Unit, String]:
+        return writer_bytes(self, data)
+
+    pub fn write_int(ref self, value: Int) -> Result[Unit, String]:
+        return writer_int(self, value)
+
+    pub fn writeln[T](ref self, value: T) -> Result[Unit, String] where T: Display:
+        return writer_bytes(self, f"{value}\n")
+
+    pub fn flush(ref self) -> Result[Unit, String]:
+        return writer_flush(self)
+
+    pub fn contents(ref self) -> Result[String, String]:
+        return writer_contents(self)

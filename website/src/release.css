@@ -1,0 +1,70 @@
+.hero h1{font-size:clamp(50px,5.5vw,82px);line-height:1.1;letter-spacing:-.045em;margin-block:22px}
+.hero h1 span{background:linear-gradient(105deg,#6deaff 10%,#25caff 50%,#75a0ff);background-clip:text}
+.hero-copy{padding-block:68px 76px}
+.hero .filemeta,.ctas{flex-wrap:wrap}
+.hero .hero-game{color:#fff1cc}
+.hero .hero-game:hover{color:var(--cyan)}
+.navbar nav{gap:clamp(14px,1.9vw,34px)}
+.jump{display:inline-flex;align-items:center;color:var(--cyan);gap:9px;font-size:15px}
+.jump:hover,.lib-card header a:hover{color:white}
+.libs,.paths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.lib-card{border:1px solid #253551;border-radius:13px;min-width:0;background:linear-gradient(120deg,#101b30,#0b1425);padding:23px 22px 17px}
+.lib-card header,.lib-card .result{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.lib-card header a{color:#5ce5fe;font:600 18px var(--mono)}
+.lib-card header b{font-size:13px;color:#bbcbe1;font-weight:500}
+.lib-card p{font-size:15px;color:#f2f6fc;margin-block:14px}
+.lib-card>pre{font:13px/1.95 var(--mono);color:#d7e4f5;overflow:auto;padding:16px;background:#060d1d;border-radius:9px;scrollbar-width:thin}
+.lib-card .result{color:#95a9c7;font-size:13px;padding-block:14px;justify-content:start;gap:14px}
+.lib-card samp{color:#87eac1;font:14px var(--mono)}
+.lib-card details{border-top:1px solid var(--edge);font-size:13px;padding-top:12px;color:#9db5d5}
+.lib-card summary{cursor:pointer}
+.lib-card summary:hover{color:var(--cyan)}
+.lib-card .codeblock{margin-top:12px}
+.lib-card details pre{font-size:13px}
+.source-pack{margin-top:15px}
+.paths{margin-top:36px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.paths a{padding-top:15px;border-top:1px solid #40516d}
+.paths a:hover{color:#4fe3ff;border-color:#4fe3ff}
+.paths span{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+.release-links,.release-links a{display:flex;align-items:center;gap:8px}
+.release-links{flex-wrap:wrap;column-gap:26px}
+.release-links a{color:var(--cyan);font-size:15px}
+.release-links a:hover,.version a:hover{color:white}
+.version>div.checksum{margin-top:6px;padding-top:0;border-top:0}
+.version .checksum button{display:flex;padding:6px;color:var(--cyan)}
+.version>div>span{color:#a9bbd4;font-size:14px}
+#release p+p{margin-top:10px}
+#release .version code{min-width:0;word-break:break-all}
+#release .version a{cursor:pointer}
+@media(max-width:1080px){
+  .libs,.paths{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .navbar nav{gap:14px}
+}
+@media(max-width:850px){
+  .hero-copy{padding-block:310px 50px}
+  .hero h1{font-size:clamp(41px,8vw,61px)}
+  .hero h1 br{display:none}
+  .hero h1 span{margin-right:.28em}
+  .hero-game{margin-inline:auto}
+  .hero-copy>p{margin-inline:auto}
+  .lib-card{padding:17px}
+  .lib-card>pre{font-size:12px}
+  .lib-card header a{font-size:16px}
+}
+@media(max-width:670px){
+  .libs{grid-template-columns:minmax(0,1fr)}
+  .hero h1{font-size:clamp(31px,7.65vw,46px)}
+  .hero-copy{padding-block:280px 46px}
+  .hero-copy>p br{display:none}
+  .paths a{font-size:14px}
+  .paths span{font-size:12px}
+  .lib-card>pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  .lib-card details pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  .hero-game{font-size:13px}
+}
+@media(max-width:380px){
+  .hero h1{font-size:7.5vw}
+  .hero-game{font-size:12px;gap:4px}
+  .filemeta{font-size:11px;gap:4px}
+  .paths{grid-template-columns:minmax(0,1fr)}
+}

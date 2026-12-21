@@ -1,0 +1,81 @@
+from std.collections import Set
+from std.test import assert, assert_eq
+
+struct Target:
+    hp: Int
+    tag: String
+
+struct Enemy:
+    target: Option[Target]
+
+@soa
+@derive(Eq)
+struct EntityId:
+    id: Int
+
+class Probe:
+    calls: Int
+
+impl Probe:
+    fn count(self, value: Int) -> Int:
+        self.calls = self.calls + 1
+        return value
+
+@test
+fn comparisons():
+    var probe = Probe(0)
+    assert(0 <= probe.count(3) < 8 != 9)
+    assert_eq(probe.calls, 1)
+    assert(not (10 < probe.count(1) < probe.count(9)))
+    assert_eq(probe.calls, 2)
+    assert("a" < "b" <= "b")
+    assert(0.0 < 0.25 < 1.0)
+
+@test
+fn membership():
+    let tags = ["boss", "minion", "飞行"]
+    assert("boss" in tags)
+    assert("飞行" in tags[1:3])
+    assert("boss" not in tags[1:3])
+    assert("boss" in "raid boss")
+    let visited: Set[Int] = Set.new()
+    visited.add(3)
+    assert(3 in visited)
+    assert(4 not in visited)
+    let scores = {"Ada": 88, "Lin": 91}
+    assert("Ada" in scores)
+    assert("Zoe" not in scores)
+    assert(0 < 3 in visited)
+    assert(9 not in [1, 2, 3])
+    let ids = [EntityId(7), EntityId(9)]
+    assert(EntityId(9) in ids)
+    assert(EntityId(10) not in ids)
+    assert(EntityId(3) == EntityId(3) != EntityId(5))
+
+fn health(enemy: Option[Enemy]) -> Int:
+    return enemy?.target?.hp ?? 0
+
+@test
+fn optional_chains():
+    let enemy = Some(Enemy(Some(Target(85, "boss"))))
+    let hidden = Some(Enemy(none))
+    assert_eq(health(enemy), 85)
+    assert_eq(health(hidden), 0)
+    assert_eq(health(none), 0)
+    var probe = Probe(0)
+    let hp: Option[Int] = enemy?.target?.hp
+    assert_eq(hp ?? probe.count(99), 85)
+    assert_eq(probe.calls, 0)
+    let missing: Option[Int] = hidden?.target?.hp
+    assert_eq(missing ?? probe.count(99), 99)
+    assert_eq(probe.calls, 1)
+    assert_eq(missing ?? hp ?? 0, 85)
+    assert_eq(enemy?.target?.tag ?? "unknown", "boss")
+    assert_eq(hidden?.target?.tag ?? "unknown", "unknown")
+    assert_eq(none ?? 7, 7)
+
+fn main():
+    comparisons()
+    membership()
+    optional_chains()
+    print("syntax ok")

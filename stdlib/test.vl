@@ -1,0 +1,18 @@
+from std.test import assert
+
+### Assertions abort the current test program and report a Velo source stack.
+pub fn assert_eq[T](actual: T, expected: T) where T: Eq:
+    assert(actual == expected)
+
+pub fn assert_ne[T](actual: T, expected: T) where T: Eq:
+    assert(actual != expected)
+
+pub fn assert_near(actual: Float, expected: Float, tolerance: Float):
+    let delta = actual - expected
+    assert(tolerance >= 0.0 and delta <= tolerance and delta >= -tolerance)
+
+pub fn assert_true(value: Bool):
+    assert(value)
+
+pub fn assert_false(value: Bool):
+    assert(not value)

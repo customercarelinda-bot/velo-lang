@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050a16">
+<meta name="description" content="Velo 编程语言，简洁的缩进语法、原生编译和浏览器 WebAssembly。下载 Velo Studio，试跑示例，查阅中文教程与标准库 API。">
+<title>Velo 5.0 LTS 正式发布 · 编程语言与游戏开发工具</title><link rel="icon" type="image/svg+xml" href="/brand/velo-icon.svg">
+<link rel="stylesheet" href="/src/site.css">
+</head>
+<body data-page="home">
+<header id="top"><div class="wrap navbar">
+  <a class="brand" href="/" aria-label="Velo 首页"><img src="/brand/png/velo-logo-128.png" width="37" height="37" alt="">Velo</a>
+  <nav id="nav"><a href="/#release">下载中心</a><a href="/#library">标准库</a><a href="/#benchmarks">性能实验室</a><a href="/play/">游戏展厅</a><a href="/learn/">学习中心</a><a href="/gamedev/">游戏开发</a><a href="/docs/">API 文档</a></nav>
+  <a class="small-dl" data-download><i data-icon="download"></i> 下载 Studio</a>
+  <button class="hamburger" aria-label="切换导航菜单" aria-controls="nav" aria-expanded="false"><i data-icon="menu"></i></button>
+</div></header>
+
+<main>
+<section class="hero">
+  <canvas id="light" aria-hidden="true"></canvas>
+  <div class="wrap stage">
+    <div class="hero-copy">
+      <a class="release-tag" href="#release"><b></b> 5.0.0 · 长期支持版 <i data-icon="arrow-right"></i></a>
+      <h1>Velo <span>5.0 LTS</span><br>正式发布</h1>
+      <p>用简洁的缩进语法写算法、做数据处理、开发游戏。<br>从第一行代码，到能在桌面和浏览器里玩的作品。</p>
+      <div class="ctas"><a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio 5.0 (.exe)</a>
+      <a class="button secondary" href="/learn/"><i data-icon="play"></i>从零开始学</a></div>
+      <div class="filemeta"><i data-icon="windows"></i>Windows x64 <span>·</span> <span class="size">{{setup-size}}</span> <span>·</span> <button data-sha="setup">SHA-256 <i data-icon="copy"></i></button><a href="#release">下载中心</a></div>
+      <a class="hero-game" href="/play/#defender"><i data-icon="play"></i> 在线试玩 Velo Defender V · 长夜守望 <i data-icon="arrow-right"></i></a>
+    </div>
+    <div class="emblem"><img src="/brand/velo-logo-master.png" width="1024" height="1024" alt="Velo 蓝金色 V 字六边形徽标" fetchpriority="high"></div>
+  </div>
+</section>
+<section class="wrap pad" id="library">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="code"></i> STANDARD LIBRARY</div><h2>六个任务，看懂标准库</h2></div>
+  <a class="jump" href="/docs/">搜索全部 49 个模块 <i data-icon="arrow-right"></i></a></div>
+  <div class="libs" id="lib-list"></div>
+  <div class="annotation"><span>卡片展示关键步骤与实跑输出。展开可复制完整程序。</span><a href="#compare">比较三种语言的写法 <i data-icon="arrow-right"></i></a></div>
+</section>
+<section class="band" id="benchmarks"><div class="wrap pad">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="chart"></i> BENCHMARKS</div><h2>性能实验室</h2></div>
+    <div id="units" class="switch" aria-label="指标"></div>
+  </div>
+  <p id="bench-intro" class="desc"></p>
+  <div class="chart-shell"><div id="legend"></div><div id="chart" aria-live="polite">正在读取实测样本…</div></div>
+  <div class="annotation"><span id="machine"></span><a href="/benchmarks/v5_results.json" download>原始样本 JSON <i data-icon="download"></i></a></div>
+  <a class="jump source-pack" href="/benchmarks/velo-benchmarks-5.0.0.zip" download>下载复现源码与脚本 <i data-icon="download"></i></a><details id="method"><summary>测试方法与复现命令</summary><div>
+    <p id="methods"></p><p>解压复现源码，在根目录打开 PowerShell 7。请把 C:\Velo 替换为包含 velo.exe 的工具链目录。对照工具缺失的实现会标注为未运行。复现时请使用可信输入，<code>--fast</code> 会省略部分数组边界检查。</p>
+    <div class="codeblock"><div class="codebar">PowerShell<button data-copy-code>复制</button></div><pre><code>.\benchmarks\v4_arena\run.ps1 -Lts -Tools C:\Velo</code></pre></div>
+    <p>矩阵项包括解析 524,288 个数的时间。常规 C++ 直接读取双精度数，手调版先读整数再转换。不同机器上的结果会变化，不能把整段程序的差距当成矩阵内核的速度差。</p>
+  </div></details>
+</div></section>
+<section class="wrap pad game-banner">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="play"></i> VELOPLAY</div><h2>游戏展厅与学习中心</h2></div><a href="/gamedev/">游戏开发教程 →</a></div>
+  <a class="featured-game" href="/play/#defender">
+    <img loading="lazy" width="1050" height="592" alt="暮色中的浮空城与灯塔，《长夜守望》主菜单实机画面" src="/games/defender/title.png">
+    <div>
+      <div class="eyebrow">VELO DEFENDER V</div>
+      <h3>长夜守望</h3>
+      <p>守住草原、峡谷和冰原上的三座灯塔。选好游侠塔、火炮塔和寒霜塔的位置，在敌军聚集时召唤天火。</p>
+      <div class="game-facts">3 关 · 18 波攻势 · 中英双语</div>
+      <span class="button main"><i data-icon="play"></i>在线试玩</span>
+    </div>
+  </a>
+  <div class="game-covers">
+    <a href="/play/#tower_defense"><img loading="lazy" alt="林间守塔实机画面" src="/games/tower_defense/poster.png"><span>青苔哨塔<small>策略塔防</small></span></a>
+    <a href="/play/#angry_slingshot"><img loading="lazy" alt="柚子飞向木箱" src="/games/angry_slingshot/poster.png"><span>柚子弹弓<small>物理弹射</small></span></a>
+    <a href="/play/#voxel_arena_3d"><img loading="lazy" alt="粉色樱花树下的日晶" src="/games/voxel_arena_3d/poster.png"><span>琥珀空庭<small>3D 探索</small></span></a>
+  </div>
+  <div class="paths">
+    <a href="/learn/"><b>从零开始学 Velo</b><span>34 个程序 · 算法与工具库</span></a>
+    <a href="/gamedev/"><b>游戏开发实战</b><span>从第一张图集到双端发行</span></a>
+    <a href="/docs/"><b>标准库 API 搜索</b><span>按 Ctrl + K 跳转到符号</span></a>
+    <a href="/games/defender/VeloDefender-source.zip" download><b>下载《长夜守望》源码</b><span>代码、素材与图集生成工具</span></a>
+  </div>
+</section>
+<section class="band" id="release"><div class="wrap pad">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="download"></i> DOWNLOADS</div><h2>下载中心</h2></div>
+  <a class="jump" id="github-repo" href="{{source}}"><i data-icon="code"></i> GitHub 源码 <i data-icon="arrow-right"></i></a></div>
+  <div class="release-links">
+    <a id="tag" href="{{tag}}">GitHub Releases · v5.0.0</a>
+    <a id="changelog" href="{{changelog}}"><i data-icon="download"></i>更新日志</a>
+    <a id="checksums" href="{{checksums}}"><i data-icon="download"></i>SHA-256 校验清单</a>
+  </div>
+  <div class="version"><!-- release-files --></div>
+  <p class="desc">安装包未签名，Windows 可能提示未知发布者。缺少 WebView2 时，安装程序需要联网下载组件。</p>
+  <p class="desc">可在 PowerShell 执行 <code>Get-FileHash 文件路径 -Algorithm SHA256</code> 核对下载内容。使用编辑器扩展时，请将 <code>velo.cliPath</code> 设为已安装的 <code>velo.exe</code> 路径。</p>
+</div></section>
+<section class="wrap pad compare" id="compare">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="code"></i> SYNTAX</div><h2>同一道题，三种写法</h2></div>
+  <div class="switch" id="compare-menu" aria-label="选择对比示例"></div></div>
+  <div class="programs" id="programs"></div>
+  <div class="annotation"><span>有效行数不计空行和整行注释。切换示例，比较不同任务的实际写法。</span><a href="#play" id="run-this">试跑这段 Velo <i data-icon="arrow-right"></i></a></div>
+</section>
+<section class="wrap pad" id="play">
+  <div class="section-head"><div><div class="eyebrow"><i data-icon="terminal"></i> PLAYGROUND</div><h2>在浏览器里运行 Velo</h2></div>
+  <div id="play-menu" class="switch" aria-label="选择运行示例"></div></div>
+  <p class="desc">预设源码已由 Velo 编译成 WebAssembly。修改输入，在本机浏览器运行，数据不会上传。</p>
+  <div class="lab">
+    <div id="source"></div>
+    <div id="io">
+      <label for="stdin">标准输入 <button id="reset">恢复示例</button></label>
+      <textarea id="stdin" rows="3" maxlength="2048" spellcheck="false" aria-describedby="hint"></textarea><small id="hint"></small>
+      <div class="output-bar">运行结果<button id="execute" class="button main"><i data-icon="play"></i>运行</button></div>
+      <pre id="stdout" role="status"></pre>
+    </div>
+  </div>
+</section>
+<section id="studio" class="band"><div class="wrap pad product">
+  <div><div class="eyebrow"><i data-icon="monitor"></i> VELO STUDIO</div><h2>打开就能写，<br>按下 F11 就能跑</h2>
+    <p>从单文件练习到多模块工程，在同一个窗口里编辑、调试和测试。</p>
+    <ul><li>内置编译器、语言服务与标准库</li><li>F11 编译运行，F5 断点调试</li><li>多组样例对拍，查看差异、耗时和内存</li></ul>
+    <a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio 5.0 (.exe)</a>
+  </div>
+  <a class="screenshot" href="/studio.jpg" target="_blank" rel="noopener" aria-label="查看 Velo Studio 实机截图大图"><img loading="lazy" src="/studio.jpg" width="1363" height="873" alt="Velo Studio 正在编辑并运行斐波那契数列，左侧列出函数，底部显示输出和退出码"></a>
+</div></section>
+</main>
+<footer><div class="wrap"><a href="/" class="brand"><img width="29" height="29" src="/brand/png/velo-logo-128.png" alt="">Velo</a>
+<span>Velo 编程语言</span><a href="/learn/">学习路线</a><a href="/docs/">API 文档</a><a href="/#release">版本说明</a><a href="#top">返回顶部 ↑</a></div></footer>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/src/home.ts"></script>
+</body></html>

@@ -1,0 +1,1042 @@
+{
+  "cases": [
+    {
+      "baseline_ms": null,
+      "description": "1,000,000 个 i32 范围的整数，i64 排序和顺序校验",
+      "id": "sort",
+      "input_md5": "25e0c249e5913ac3f8bd71477738e6fa",
+      "output_md5": "443b716f3b2fbd1c641d78cc3d5670e7",
+      "stdout": "757788785\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 33,
+          "main_loc": 20,
+          "median_ms": 217.4395,
+          "output_md5": "443b716f3b2fbd1c641d78cc3d5670e7",
+          "p95_ms": 255.82270000000003,
+          "peak_mb": 12.611584,
+          "samples_ms": [
+            209.1681,
+            214.87120000000002,
+            222.26999999999998,
+            233.1535,
+            225.1241,
+            255.82270000000003,
+            177.99110000000002,
+            203.72009999999997,
+            220.0078,
+            201.8212
+          ],
+          "samples_peak_bytes": [
+            12603392,
+            12607488,
+            12611584,
+            12595200,
+            12599296,
+            12599296,
+            12599296,
+            12599296,
+            12607488,
+            12595200
+          ],
+          "source": "benchmarks/suite/v4_arena/sort.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/sort.cpp": "178e6a7d4f38310d32b2f06d189017bb"
+          },
+          "speedup_vs_velo": 4.845912811701178,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 9,
+          "main_loc": 9,
+          "median_ms": 743.0164,
+          "output_md5": "443b716f3b2fbd1c641d78cc3d5670e7",
+          "p95_ms": 798.2739,
+          "peak_mb": 115.5072,
+          "samples_ms": [
+            673.1591999999999,
+            734.7411000000001,
+            688.284,
+            787.6239,
+            786.7634999999999,
+            751.2917,
+            768.7229,
+            691.9508,
+            798.2739,
+            724.8801000000001
+          ],
+          "samples_peak_bytes": [
+            115023872,
+            113049600,
+            113135616,
+            112730112,
+            115015680,
+            112975872,
+            115507200,
+            113025024,
+            112721920,
+            112742400
+          ],
+          "source": "benchmarks/suite/v4_arena/sort.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/sort.py": "f442895c25008bce4be07e3b1b1e0ad4"
+          },
+          "speedup_vs_velo": 16.559055240947878,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 74,
+          "main_loc": 19,
+          "median_ms": 95.53415,
+          "output_md5": "443b716f3b2fbd1c641d78cc3d5670e7",
+          "p95_ms": 109.16099999999999,
+          "peak_mb": 12.67712,
+          "samples_ms": [
+            94.0153,
+            90.78120000000001,
+            106.1859,
+            109.16099999999999,
+            97.053,
+            90.7051,
+            86.4354,
+            100.172,
+            108.96799999999999,
+            81.1848
+          ],
+          "samples_peak_bytes": [
+            12660736,
+            12677120,
+            12668928,
+            12677120,
+            12660736,
+            12656640,
+            12660736,
+            12664832,
+            12668928,
+            12664832
+          ],
+          "source": "benchmarks/suite/v4_arena/sort_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/sort_fast.cpp": "ea094efd3df0d6b38f1fdf61a96d155a"
+          },
+          "speedup_vs_velo": 2.1290987214373747,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 6,
+          "main_loc": 6,
+          "median_ms": 44.8707,
+          "output_md5": "443b716f3b2fbd1c641d78cc3d5670e7",
+          "p95_ms": 60.318,
+          "peak_mb": 12.304384,
+          "samples_ms": [
+            50.129,
+            51.635,
+            44.049,
+            39.6215,
+            41.8188,
+            44.5214,
+            44.513799999999996,
+            45.5293,
+            45.220000000000006,
+            60.318
+          ],
+          "samples_peak_bytes": [
+            12300288,
+            12304384,
+            12304384,
+            12300288,
+            12304384,
+            12296192,
+            12296192,
+            12300288,
+            12288000,
+            12292096
+          ],
+          "source": "benchmarks/v4_arena/sort.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/sort.vl": "2d39082fde861ca37e4f7c9ca34f3c3f"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    },
+    {
+      "baseline_ms": null,
+      "description": "1,000,000 次写入 + 1,000,000 次查询",
+      "id": "hash",
+      "input_md5": "0708cf22014dd01a1b3444554fa03e5a",
+      "output_md5": "e895d4ffb01c0c8baa16f4791e715cb4",
+      "stdout": "305239424856\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 37,
+          "main_loc": 24,
+          "median_ms": 63.6969,
+          "output_md5": "e895d4ffb01c0c8baa16f4791e715cb4",
+          "p95_ms": 84.1061,
+          "peak_mb": 15.785984,
+          "samples_ms": [
+            58.9272,
+            61.2556,
+            70.4587,
+            84.1061,
+            55.362,
+            44.6535,
+            69.9274,
+            54.6856,
+            66.1382,
+            68.68929999999999
+          ],
+          "samples_peak_bytes": [
+            15781888,
+            15765504,
+            15773696,
+            15781888,
+            15777792,
+            15769600,
+            15785984,
+            15765504,
+            15773696,
+            15765504
+          ],
+          "source": "benchmarks/suite/v4_arena/hash.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/hash.cpp": "287104d9a3c8f004469ba2f376ec6f2c",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 1.2881696988327036,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 12,
+          "main_loc": 12,
+          "median_ms": 576.19895,
+          "output_md5": "e895d4ffb01c0c8baa16f4791e715cb4",
+          "p95_ms": 639.6180999999999,
+          "peak_mb": 39.448576,
+          "samples_ms": [
+            639.1858,
+            595.8776,
+            550.4883000000001,
+            604.9948,
+            554.4395,
+            639.6180999999999,
+            632.9104,
+            514.1726,
+            556.5203,
+            541.8908
+          ],
+          "samples_peak_bytes": [
+            39448576,
+            38838272,
+            39395328,
+            39419904,
+            38858752,
+            39395328,
+            38801408,
+            38825984,
+            39403520,
+            39378944
+          ],
+          "source": "benchmarks/suite/v4_arena/hash.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/hash.py": "288592188f49b271a7b0784023a016ac"
+          },
+          "speedup_vs_velo": 11.652718231016268,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 79,
+          "main_loc": 24,
+          "median_ms": 42.2709,
+          "output_md5": "e895d4ffb01c0c8baa16f4791e715cb4",
+          "p95_ms": 52.7893,
+          "peak_mb": 15.814656,
+          "samples_ms": [
+            49.1275,
+            46.25279999999999,
+            43.7312,
+            34.929300000000005,
+            35.9897,
+            40.8106,
+            52.7893,
+            39.6889,
+            36.859700000000004,
+            44.7437
+          ],
+          "samples_peak_bytes": [
+            15806464,
+            15806464,
+            15802368,
+            15806464,
+            15802368,
+            15798272,
+            15810560,
+            15814656,
+            15810560,
+            15798272
+          ],
+          "source": "benchmarks/suite/v4_arena/hash_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/hash_fast.cpp": "cd80791d9b496fbfffabc95b06673298",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 0.8548625211334826,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 16,
+          "main_loc": 16,
+          "median_ms": 49.4476,
+          "output_md5": "e895d4ffb01c0c8baa16f4791e715cb4",
+          "p95_ms": 62.684400000000004,
+          "peak_mb": 20.729856,
+          "samples_ms": [
+            62.684400000000004,
+            60.3751,
+            50.425,
+            56.6635,
+            49.561800000000005,
+            49.3334,
+            36.226800000000004,
+            48.3874,
+            45.1753,
+            48.3698
+          ],
+          "samples_peak_bytes": [
+            20709376,
+            20717568,
+            20705280,
+            20729856,
+            20721664,
+            20570112,
+            20705280,
+            20561920,
+            20570112,
+            20578304
+          ],
+          "source": "benchmarks/v4_arena/hash.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/hash.vl": "4247278964be2e54b83abbef89140b6f"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    },
+    {
+      "baseline_ms": null,
+      "description": "500,000 顶点，1,000,000 无向边，动态插入与 BFS",
+      "id": "graph",
+      "input_md5": "f2e05a7f53b6ca031f461b3442ce9013",
+      "output_md5": "3e61f9254f915d3a4505ca1302155c52",
+      "stdout": "927535756036\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 50,
+          "main_loc": 37,
+          "median_ms": 469.77405,
+          "output_md5": "3e61f9254f915d3a4505ca1302155c52",
+          "p95_ms": 578.978,
+          "peak_mb": 41.521152,
+          "samples_ms": [
+            469.0954,
+            490.91790000000003,
+            448.0672,
+            453.10220000000004,
+            410.4316,
+            532.2613,
+            470.4527,
+            570.9641,
+            578.978,
+            432.952
+          ],
+          "samples_peak_bytes": [
+            41500672,
+            41512960,
+            41521152,
+            41504768,
+            41504768,
+            41504768,
+            41500672,
+            41508864,
+            41508864,
+            41508864
+          ],
+          "source": "benchmarks/suite/v4_arena/graph.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/graph.cpp": "3f668fb1b364eb8f6bc1e663c8849204",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 2.4215662749660494,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 24,
+          "main_loc": 24,
+          "median_ms": 1455.17545,
+          "output_md5": "3e61f9254f915d3a4505ca1302155c52",
+          "p95_ms": 1571.6055,
+          "peak_mb": 140.648448,
+          "samples_ms": [
+            1564.2713,
+            1571.6055,
+            1433.2654,
+            1373.3359,
+            1437.2324,
+            1267.2677,
+            1444.1342,
+            1490.1716000000001,
+            1522.4571999999998,
+            1466.2167
+          ],
+          "samples_peak_bytes": [
+            140615680,
+            140648448,
+            140394496,
+            140476416,
+            140607488,
+            140402688,
+            140574720,
+            140402688,
+            140406784,
+            140423168
+          ],
+          "source": "benchmarks/suite/v4_arena/graph.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/graph.py": "c9ca33446b68fec7c41b72afe1cd007c"
+          },
+          "speedup_vs_velo": 7.5010609757574835,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 99,
+          "main_loc": 44,
+          "median_ms": 73.3366,
+          "output_md5": "3e61f9254f915d3a4505ca1302155c52",
+          "p95_ms": 96.6075,
+          "peak_mb": 26.673152,
+          "samples_ms": [
+            62.4276,
+            83.8966,
+            77.25959999999999,
+            70.2628,
+            63.0782,
+            75.5712,
+            71.102,
+            80.7094,
+            96.6075,
+            60.1591
+          ],
+          "samples_peak_bytes": [
+            26673152,
+            26664960,
+            26669056,
+            26664960,
+            26669056,
+            26664960,
+            26673152,
+            26669056,
+            26660864,
+            26673152
+          ],
+          "source": "benchmarks/suite/v4_arena/graph_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/graph_fast.cpp": "42cffbe1528501f3a0d248509d2fe88c",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 0.3780316032370779,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 35,
+          "main_loc": 35,
+          "median_ms": 193.99595,
+          "output_md5": "3e61f9254f915d3a4505ca1302155c52",
+          "p95_ms": 276.9582,
+          "peak_mb": 32.722944,
+          "samples_ms": [
+            197.3072,
+            250.6157,
+            197.9933,
+            276.9582,
+            182.0804,
+            190.68470000000002,
+            163.2909,
+            188.79299999999998,
+            189.9367,
+            226.33870000000002
+          ],
+          "samples_peak_bytes": [
+            32714752,
+            32706560,
+            32698368,
+            32702464,
+            32722944,
+            32702464,
+            32706560,
+            32710656,
+            32722944,
+            32706560
+          ],
+          "source": "benchmarks/v4_arena/graph.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/graph.vl": "c2b41dee7e6f074cdab8d7f53fe2f790"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    },
+    {
+      "baseline_ms": null,
+      "description": "512 × 512 双精度稠密矩阵乘法",
+      "id": "matrix",
+      "input_md5": "ec413eaa5a11a40285c80baf3677a55e",
+      "output_md5": "f2bf4b6d8c77572c7def18e5100e6c79",
+      "stdout": "-52404878071\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 39,
+          "main_loc": 26,
+          "median_ms": 855.9025999999999,
+          "output_md5": "f2bf4b6d8c77572c7def18e5100e6c79",
+          "p95_ms": 934.9535,
+          "peak_mb": 10.964992,
+          "samples_ms": [
+            870.4128,
+            870.4201,
+            857.1958,
+            879.2452,
+            854.6093999999999,
+            854.0626,
+            812.4247999999999,
+            934.9535,
+            806.8182,
+            834.3281999999999
+          ],
+          "samples_peak_bytes": [
+            10964992,
+            10948608,
+            10960896,
+            10960896,
+            10960896,
+            10956800,
+            10960896,
+            10948608,
+            10952704,
+            10956800
+          ],
+          "source": "benchmarks/suite/v4_arena/matrix.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/matrix.cpp": "9062fbd4910ee30a0d88090608dc3cff",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 13.43963683727474,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 12,
+          "main_loc": 12,
+          "median_ms": 2818.166,
+          "output_md5": "f2bf4b6d8c77572c7def18e5100e6c79",
+          "p95_ms": 3365.96,
+          "peak_mb": 48.205824,
+          "samples_ms": [
+            2860.7931999999996,
+            2765.2586,
+            2969.1157000000003,
+            3365.96,
+            2840.2738,
+            2882.0527,
+            2735.8255,
+            2796.0582,
+            2775.5436,
+            2727.3852
+          ],
+          "samples_peak_bytes": [
+            47984640,
+            48168960,
+            48074752,
+            48177152,
+            48087040,
+            47988736,
+            48017408,
+            48177152,
+            47882240,
+            48205824
+          ],
+          "source": "benchmarks/suite/v4_arena/matrix.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/matrix.py": "6ae387d67e8732fd51a622b1c010cbb8"
+          },
+          "speedup_vs_velo": 44.251679556944,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 91,
+          "main_loc": 36,
+          "median_ms": 32.03505,
+          "output_md5": "f2bf4b6d8c77572c7def18e5100e6c79",
+          "p95_ms": 43.6738,
+          "peak_mb": 10.715136,
+          "samples_ms": [
+            28.4999,
+            39.9595,
+            35.178399999999996,
+            24.7993,
+            31.662000000000003,
+            43.6738,
+            36.514900000000004,
+            31.7536,
+            30.105,
+            32.3165
+          ],
+          "samples_peak_bytes": [
+            10706944,
+            10711040,
+            10706944,
+            10711040,
+            10702848,
+            10715136,
+            10711040,
+            10711040,
+            10711040,
+            10711040
+          ],
+          "source": "benchmarks/suite/v4_arena/matrix_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/matrix_fast.cpp": "f8d0e7a1b131eb8aeac12c1839ccab06",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9"
+          },
+          "speedup_vs_velo": 0.5030238698468006,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 20,
+          "main_loc": 20,
+          "median_ms": 63.68494999999999,
+          "output_md5": "f2bf4b6d8c77572c7def18e5100e6c79",
+          "p95_ms": 72.597,
+          "peak_mb": 10.625024,
+          "samples_ms": [
+            59.5648,
+            61.692099999999996,
+            70.5982,
+            67.50699999999999,
+            61.1263,
+            54.85,
+            65.67779999999999,
+            72.597,
+            67.36359999999999,
+            60.43
+          ],
+          "samples_peak_bytes": [
+            10616832,
+            10616832,
+            10625024,
+            10600448,
+            10620928,
+            10620928,
+            10620928,
+            10616832,
+            10625024,
+            10620928
+          ],
+          "source": "benchmarks/v4_arena/matrix.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/matrix.vl": "b1e4950ad2a1f53b2cd295f186a3f8fc"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    },
+    {
+      "baseline_ms": null,
+      "description": "埃氏筛至 20,000,000，统计个数和总和",
+      "id": "sieve",
+      "input_md5": "7a046b4c43e5e5848d27420909e096c2",
+      "output_md5": "de055a4f07bf499d25b83a1486c33799",
+      "stdout": "1270607\n12272577818052\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 40,
+          "main_loc": 27,
+          "median_ms": 34.5009,
+          "output_md5": "de055a4f07bf499d25b83a1486c33799",
+          "p95_ms": 51.174200000000006,
+          "peak_mb": 5.849088,
+          "samples_ms": [
+            33.7945,
+            45.12,
+            51.174200000000006,
+            31.354899999999997,
+            37.0835,
+            35.2073,
+            29.4547,
+            28.8356,
+            30.8108,
+            35.820699999999995
+          ],
+          "samples_peak_bytes": [
+            5836800,
+            5844992,
+            5849088,
+            5836800,
+            5844992,
+            5840896,
+            5840896,
+            5844992,
+            5832704,
+            5840896
+          ],
+          "source": "benchmarks/suite/v4_arena/sieve.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/sieve.cpp": "e0f03644bae7352a8e8d075c97856885"
+          },
+          "speedup_vs_velo": 0.1280016057289798,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 19,
+          "main_loc": 19,
+          "median_ms": 365.1494,
+          "output_md5": "de055a4f07bf499d25b83a1486c33799",
+          "p95_ms": 389.0095,
+          "peak_mb": 28.01664,
+          "samples_ms": [
+            354.8911,
+            370.7379,
+            345.6798,
+            379.0896,
+            380.7851,
+            384.851,
+            359.5609,
+            323.75169999999997,
+            389.0095,
+            339.9246
+          ],
+          "samples_peak_bytes": [
+            27992064,
+            27963392,
+            27975680,
+            27979776,
+            27959296,
+            27971584,
+            27979776,
+            27926528,
+            27947008,
+            28016640
+          ],
+          "source": "benchmarks/suite/v4_arena/sieve.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/sieve.py": "2501d5bdabf6f6e999a04d7a307a71c7"
+          },
+          "speedup_vs_velo": 1.3547388482901472,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 87,
+          "main_loc": 32,
+          "median_ms": 23.40675,
+          "output_md5": "de055a4f07bf499d25b83a1486c33799",
+          "p95_ms": 28.636499999999998,
+          "peak_mb": 5.668864,
+          "samples_ms": [
+            25.599,
+            17.1603,
+            19.9376,
+            23.2519,
+            24.883300000000002,
+            27.168999999999997,
+            20.629,
+            17.5184,
+            28.636499999999998,
+            23.5616
+          ],
+          "samples_peak_bytes": [
+            5652480,
+            5652480,
+            5656576,
+            5652480,
+            5660672,
+            5660672,
+            5664768,
+            5668864,
+            5664768,
+            5656576
+          ],
+          "source": "benchmarks/suite/v4_arena/sieve_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/sieve_fast.cpp": "cdd0f68d9d3c5bb338dc1c928af6a778"
+          },
+          "speedup_vs_velo": 0.08684125877576522,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 32,
+          "main_loc": 32,
+          "median_ms": 269.5349,
+          "output_md5": "de055a4f07bf499d25b83a1486c33799",
+          "p95_ms": 287.5449,
+          "peak_mb": 5.943296,
+          "samples_ms": [
+            265.85429999999997,
+            284.9784,
+            268.1582,
+            287.5449,
+            259.73819999999995,
+            265.0454,
+            275.9432,
+            256.0659,
+            280.3931,
+            270.91159999999996
+          ],
+          "samples_peak_bytes": [
+            5939200,
+            5939200,
+            5922816,
+            5939200,
+            5935104,
+            5943296,
+            5939200,
+            5935104,
+            5922816,
+            5939200
+          ],
+          "source": "benchmarks/v4_arena/sieve.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/sieve.vl": "11be9bbcb3da81dd33f47d3351b4e32d"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    },
+    {
+      "baseline_ms": null,
+      "description": "100,000 行 ASCII 键值，4,096 种键",
+      "id": "text",
+      "input_md5": "128083d8d51b8b5203490b5813b5f51d",
+      "output_md5": "20b39f616ec4de939e9dc36e6a6a54ae",
+      "stdout": "111192504585084105\n",
+      "variants": {
+        "cpp": {
+          "available": true,
+          "loc": 42,
+          "main_loc": 29,
+          "median_ms": 19.89435,
+          "output_md5": "20b39f616ec4de939e9dc36e6a6a54ae",
+          "p95_ms": 27.755300000000002,
+          "peak_mb": 4.980736,
+          "samples_ms": [
+            21.5149,
+            15.3972,
+            22.2078,
+            27.755300000000002,
+            18.442,
+            15.723999999999998,
+            25.5147,
+            14.6666,
+            17.2926,
+            21.3467
+          ],
+          "samples_peak_bytes": [
+            4968448,
+            4976640,
+            4976640,
+            4968448,
+            4972544,
+            4968448,
+            4972544,
+            4968448,
+            4968448,
+            4980736
+          ],
+          "source": "benchmarks/suite/v4_arena/text.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/text.cpp": "90076395724c53dda4044231dc0779b2"
+          },
+          "speedup_vs_velo": 0.6054026995239087,
+          "verified_runs": 14
+        },
+        "python": {
+          "available": true,
+          "loc": 9,
+          "main_loc": 9,
+          "median_ms": 71.1103,
+          "output_md5": "20b39f616ec4de939e9dc36e6a6a54ae",
+          "p95_ms": 93.6473,
+          "peak_mb": 11.853824,
+          "samples_ms": [
+            73.50450000000001,
+            73.0596,
+            93.6473,
+            61.5376,
+            69.161,
+            59.3946,
+            67.1948,
+            58.645700000000005,
+            82.9612,
+            78.72070000000001
+          ],
+          "samples_peak_bytes": [
+            11808768,
+            11800576,
+            11808768,
+            11804672,
+            11845632,
+            11841536,
+            11808768,
+            11845632,
+            11845632,
+            11853824
+          ],
+          "source": "benchmarks/suite/v4_arena/text.py",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/text.py": "25221932d7ec87ea6f78800371841220"
+          },
+          "speedup_vs_velo": 2.1639494421257797,
+          "verified_runs": 14
+        },
+        "tuned": {
+          "available": true,
+          "loc": 84,
+          "main_loc": 29,
+          "median_ms": 16.5897,
+          "output_md5": "20b39f616ec4de939e9dc36e6a6a54ae",
+          "p95_ms": 21.4826,
+          "peak_mb": 5.03808,
+          "samples_ms": [
+            18.9533,
+            17.5024,
+            21.4826,
+            13.676499999999999,
+            15.677,
+            13.9471,
+            13.773,
+            21.236600000000003,
+            17.5581,
+            15.0503
+          ],
+          "samples_peak_bytes": [
+            5021696,
+            5033984,
+            5013504,
+            5017600,
+            5017600,
+            5021696,
+            5021696,
+            5013504,
+            5017600,
+            5038080
+          ],
+          "source": "benchmarks/suite/v4_arena/text_fast.cpp",
+          "source_md5": {
+            "benchmarks/suite/v4_arena/fast.hpp": "3e239b8b3a18aefe1fcb75503fa5a12b",
+            "benchmarks/suite/v4_arena/output.hpp": "56e97d2a86900dfc6d685aca6bc87cf9",
+            "benchmarks/suite/v4_arena/text_fast.cpp": "337417398f45c03526cc301219e0d058"
+          },
+          "speedup_vs_velo": 0.5048392716671714,
+          "verified_runs": 14
+        },
+        "velo": {
+          "available": true,
+          "loc": 20,
+          "main_loc": 20,
+          "median_ms": 32.86135,
+          "output_md5": "20b39f616ec4de939e9dc36e6a6a54ae",
+          "p95_ms": 42.9719,
+          "peak_mb": 5.103616,
+          "samples_ms": [
+            26.244,
+            30.0186,
+            42.9719,
+            36.3912,
+            32.9456,
+            25.533299999999997,
+            26.4456,
+            32.777100000000004,
+            34.149699999999996,
+            34.2515
+          ],
+          "samples_peak_bytes": [
+            5103616,
+            5103616,
+            5087232,
+            5099520,
+            5079040,
+            5099520,
+            5091328,
+            5095424,
+            5099520,
+            5103616
+          ],
+          "source": "benchmarks/v4_arena/text.vl",
+          "source_md5": {
+            "benchmarks/v4_arena/text.vl": "9e92556db377d7dc257d61f19f61940e"
+          },
+          "speedup_vs_velo": 1.0,
+          "verified_runs": 14
+        }
+      }
+    }
+  ],
+  "compilers": {
+    "cpp": "g++.exe (Rev5, Built by MSYS2 project) 10.3.0",
+    "python": "Python 3.12.9",
+    "velo": "velo 3.0.0"
+  },
+  "flags": {
+    "cpp": "-std=c++17 -O3",
+    "python": "Python 3 (script)",
+    "tuned": "-std=c++17 -O3 -march=native",
+    "velo": "build --fast --emit-asm --emit-ir --emit-clif"
+  },
+  "generated_at": "2026-12-19T15:37:37.2960093+08:00",
+  "hardware": {
+    "cpu": "Intel(R) Core(TM) Ultra 9 275HX",
+    "logical_cpus": 24,
+    "os": "Microsoft Windows NT 10.0.26300.0",
+    "ram_bytes": 33676410880
+  },
+  "peak_metric": "PeakWorkingSetSize",
+  "runs": 10,
+  "runtime_md5": "1755e49129a6f3d9ef3a198be5f603f3",
+  "schema_version": 1,
+  "velo_binary_md5": "b980425f9bf1c809ac99a871724e211d",
+  "warmups": 3
+}

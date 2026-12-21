@@ -1,0 +1,53 @@
+# Run from this directory with velo run main.vl --hot-reload.
+# Edit level.json or the orbit radius below while the game is running.
+import std.fs
+import std.json
+from std.math import cos, sin
+from std.os import env_or
+
+@game(title: "Orbital • VeloPlay", width: 720, height: 420, fps: 60)
+fn read_sector():
+    try:
+        let source = fs.read_text("level.json")?
+        let data = json.parse(source)?
+        match data.get("sector"):
+            case Some(value):
+                match value.as_string():
+                    case Some(label):
+                        std.game.scenes().switch(label)
+                    case none:
+                        print("sector must be a string")
+            case none:
+                print("missing sector")
+    catch reason:
+        print(reason)
+
+fn init():
+    std.game.scenes().push("Orbit")
+    read_sector()
+    if env_or("VELO_HOT_DEMO_TEST", "") == "1":
+        println(std.game.scenes().current())
+        std.game.request_close()
+
+fn on_reload():
+    read_sector()
+
+fn update(dt: f32):
+    if input.pressed(Key.Escape):
+        std.game.request_close()
+
+fn draw(g: Canvas):
+    let phase = time.elapsed() * 0.85
+    let radius = 126.0
+    g.clear(0.04, 0.07, 0.15)
+    g.text("VELOPLAY   /   LIVE ORBIT", 28.0, 22.0, 14.0, 0x6EDDEBFF)
+    g.text(std.game.scenes().current(), 28.0, 46.0, 26.0, 0xE3F2FDFF)
+    g.circle(360.0, 220.0, radius, 0x385280FF, stroke: 1.5)
+    g.circle(360.0, 220.0, 51.0, 0x103763FF)
+    g.circle(355.0, 213.0, 41.0, 0x206BB2FF)
+    var a = phase
+    for _ in 0..12:
+        g.circle(360.0 + radius * cos(a), 220.0 + radius * sin(a), 3.0, 0x60CBD7FF)
+        a = a - 0.055
+    g.circle(360.0 + radius * cos(phase), 220.0 + radius * sin(phase), 10.0, 0xFFCA63FF)
+    g.text("Edit level.json to rename this sector    /    Esc to exit", 28.0, 378.0, 15.0, 0xB0C2DEFF)

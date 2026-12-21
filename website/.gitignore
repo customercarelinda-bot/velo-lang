@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.generated/
+public/downloads/
+public/lessons/
+public/reference/
+public/benchmarks/
+public/brand/
+public/learn-velo-v4.md
+public/games/
+public/learn-game-dev.md
+lab/target/

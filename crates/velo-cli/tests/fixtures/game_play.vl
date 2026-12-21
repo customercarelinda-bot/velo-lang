@@ -1,0 +1,14 @@
+@game(title: "VeloPlay / Gameplay", width: 420, height: 240, fps: 60)
+fn init():
+    world = PhysicsWorld(gravity: Vec2(0, 980))
+    level = TileMap.from_rows([[0, 1], [0, 0]])
+    level.colliders(world)
+    fx.burst(200.0, 130.0)
+    world.close()
+    level.release()
+
+fn draw(g: Canvas):
+    g.clear_color(Color.Navy)
+    fx.draw(g)
+    if ui.button("开始游戏", 110, 85, 200, 50) or time.elapsed() > 0.6:
+        std.game.request_close()

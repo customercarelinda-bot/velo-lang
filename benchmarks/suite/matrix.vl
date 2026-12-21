@@ -1,0 +1,29 @@
+from std.io import FastScanner
+
+# Keep the reduction visible to the SIMD pass at all matrix dimensions.
+@inline(never)
+fn dot(a: Vec[f64], bt: Vec[f64], left: Int, right: Int, n: Int) -> f64:
+    var value = 0.0
+    for k in 0..n:
+        value = value + a[left + k] * bt[right + k]
+    return value
+
+fn main():
+    sc = FastScanner.stdin()
+    n = sc.next_i64()
+    a = [sc.next_float() for _ in 0..n * n]
+    b = [sc.next_float() for _ in 0..n * n]
+    let bt: Vec[f64] = Vec.new()
+    for j in 0..n:
+        for k in 0..n:
+            bt.push(b[k * n + j])
+    let c: Vec[f64] = Vec.new()
+    for i in 0..n:
+        for j in 0..n:
+            c.push(dot(a, bt, i * n, j * n, n))
+    var weight = 1.0
+    var checksum = 0.0
+    for value in c:
+        checksum = checksum + value * weight
+        weight = weight + 1.0
+    print(f"{checksum}")

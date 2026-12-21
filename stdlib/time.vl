@@ -1,0 +1,37 @@
+### Wall clock and monotonic clock have intentionally different origins.
+@extern("velo_std_time_timestamp_ns")
+pub fn timestamp_ns() -> UInt
+
+pub fn timestamp() -> UInt:
+    return timestamp_ns() / 1_000_000_000
+
+@extern("velo_std_time_monotonic_ns")
+pub fn monotonic_ns() -> UInt
+
+@extern("velo_std_time_instant")
+pub fn now() -> std.time.Instant
+
+@extern("velo_std_time_elapsed_ns")
+pub fn elapsed_ns(start: std.time.Instant) -> UInt
+
+pub fn elapsed_ms(start: std.time.Instant) -> UInt:
+    return elapsed_ns(start) / 1_000_000
+
+@extern("velo_std_time_sleep_ms")
+pub fn sleep_ms(duration: UInt) -> Unit
+
+impl std.time.Instant:
+    pub fn elapsed_ns(ref self) -> UInt:
+        return elapsed_ns(self)
+
+    pub fn elapsed_ms(ref self) -> UInt:
+        return elapsed_ms(self)
+
+### Returns the total duration, in nanoseconds, of the requested calls.
+pub fn benchmark(iterations: Int, run: fn() -> Unit) -> UInt:
+    let start = monotonic_ns()
+    var i = 0
+    while i < iterations:
+        run()
+        i = i + 1
+    return monotonic_ns() - start

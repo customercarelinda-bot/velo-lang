@@ -1,0 +1,7 @@
+from std.game import SceneManager
+fn main():
+    let stack = SceneManager.new()
+    stack.push("battle")
+    stack.push("pause")
+    stack.pop()
+    println(stack.current())

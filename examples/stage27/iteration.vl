@@ -1,0 +1,10 @@
+left = range(3)
+right = range(10, 16, 2)
+for (a, b) in zip(left, right):
+    println(a, b)
+for (i, value) in enumerate(["a", "b"], 1):
+    println(i, value)
+println(sum(range(4, -1, -1)), len(range(8, 5)))
+println(len(zip(left, ["a"])))
+x, _, y = ["hello", "skip", "velo"]
+println(x, y)

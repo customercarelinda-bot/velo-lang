@@ -1,0 +1,6 @@
+values = scan.i64(input_int())
+sort(values)
+var checksum = 0
+for i in 0..values.len():
+    checksum = (checksum + (i + 1) * (values[i] + 2147483648)) % 1000000007
+println(checksum)

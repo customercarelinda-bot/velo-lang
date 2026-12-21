@@ -1,0 +1,20 @@
+[package]
+name = "velo-doc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+velo-db.workspace = true
+velo-ast.workspace = true
+velo-lexer.workspace = true
+velo-sema.workspace = true
+toml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[example]]
+name = "verify_all_docs"
+path = "../../tools/verify_all_docs/main.rs"
+test = true

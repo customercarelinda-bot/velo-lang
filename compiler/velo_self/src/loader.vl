@@ -1,0 +1,156 @@
+include <loader.vlh>
+import std.fs as boot_fs
+import std.str as boot_str
+
+### Keep the primary token indices stable. Each appended header keeps a
+### separate file id and local offsets, so diagnostics can use the original text.
+class SourceUnit:
+    pub tokens: Lexed
+    pub paths: Vec[String]
+    pub texts: Vec[String]
+    pub offsets: Vec[Int]
+    pub primary: Int
+    pub original: Lexed
+    pub failures: Int
+
+fn boot_key(path: String) -> String:
+    let parts = boot_str.split(boot_str.replace(path, "\\", "/"), "/")
+    let stack: Vec[String] = Vec.new()
+    for part in parts:
+        if part == ".":
+            continue
+        if part == ".." and stack.len() > 0 and stack[stack.len() - 1] != "..":
+            stack.pop()
+        else:
+            stack.push(part)
+    let key = boot_str.join(stack, "/")
+    if std.os.platform() == "windows":
+        return boot_str.lower(key)
+    return key
+
+fn boot_dirs(path: String, extra: Vec[String]) -> Vec[String]:
+    let paths: Vec[String] = Vec.new()
+    for d in extra:
+        paths.push(d)
+    var folder = boot_fs.parent(path)
+    loop:
+        let manifest = boot_fs.join(folder, "velo.toml")
+        if boot_fs.is_file(manifest):
+            match boot_fs.read_lines(manifest):
+                case Ok(lines):
+                    var build = false
+                    var reading = false
+                    for line in lines:
+                        let s = boot_str.trim(line)
+                        if boot_str.starts_with(s, "["):
+                            build = s == "[build]"
+                        if build and boot_str.starts_with(s, "include_dirs"):
+                            reading = true
+                        if reading:
+                            let parts = boot_str.split(boot_str.replace(s, "'", "\""), "\"")
+                            var index = 1
+                            while index < parts.len():
+                                paths.push(boot_fs.join(folder, parts[index]))
+                                index = index + 2
+                            if boot_str.contains(s, "]"):
+                                reading = false
+                case Err(reason):
+                    print(reason)
+            break
+        let parent = boot_fs.parent(folder)
+        if parent == folder or folder == "":
+            break
+        folder = parent
+    return paths
+
+fn boot_path(path: String, dirs: Vec[String], name: String, quoted: Bool) -> String:
+    if quoted:
+        let file = boot_fs.join(boot_fs.parent(path), name)
+        if boot_fs.is_file(file):
+            return file
+    for base in dirs:
+        let file = boot_fs.join(base, name)
+        if boot_fs.is_file(file):
+            return file
+    return ""
+
+fn boot_append(unit: SourceUnit, other: Lexed):
+    let dest = unit.tokens
+    dest.kinds.pop()
+    dest.starts.pop()
+    dest.ends.pop()
+    dest.words.pop()
+    dest.values.pop()
+    for i in 0..other.kinds.len():
+        dest.kinds.push(other.kinds[i])
+        dest.starts.push(other.starts[i])
+        dest.ends.push(other.ends[i])
+        dest.words.push(other.words[i])
+        dest.values.push(other.values[i])
+
+fn boot_visit(mut unit: SourceUnit, path: String, dirs: Vec[String], mut seen: Map[String, Int], mut chain: Vec[String], headers: Bool, color: Bool):
+    let key = boot_key(path)
+    match seen.get(key):
+        case Some(state):
+            return
+        case none:
+            seen.insert(key, 1)
+    chain.push(path)
+    match boot_fs.read_text(path):
+        case Err(reason):
+            unit.failures = unit.failures + 1
+            print(f"{path}:1:1 {reason}")
+        case Ok(text):
+            let ts = lex(text)
+            unit.paths.push(path)
+            unit.texts.push(text)
+            unit.offsets.push(unit.tokens.kinds.len() - 1)
+            if unit.paths.len() == 1:
+                unit.primary = ts.kinds.len() - 1
+                unit.original = ts
+            boot_append(unit, ts)
+            for pos in ts.errors:
+                diagnostic(path, text, source_span(text, pos, pos), "词法错误 / Invalid token or indentation", "检查缩进、符号和字符串边界", color)
+                unit.failures = unit.failures + 1
+            if headers:
+                for i in 0..ts.kinds.len() - 1:
+                    if ts.kinds[i] != 206:
+                        continue
+                    let k = ts.kinds[i + 1]
+                    if k != 28 and k != 5:
+                        continue
+                    var name = ts.values[i + 1]
+                    if k == 28:
+                        let raw = ts.words[i + 1]
+                        name = raw[1:boot_str.byte_len(raw) - 1]
+                    let file = boot_path(path, dirs, name, k == 5)
+                    if file == "" or not boot_str.ends_with(name, ".vlh"):
+                        let at = source_span(text, ts.starts[i], ts.ends[i + 1])
+                        diagnostic(path, text, at, "找不到头文件 / Missing header", "检查 .vlh 文件名、-I 或 include_dirs", color)
+                        unit.failures = unit.failures + 1
+                    else:
+                        var cycle = false
+                        match seen.get(boot_key(file)):
+                            case Some(active):
+                                cycle = active == 1
+                            case none:
+                                cycle = false
+                        if cycle:
+                            let trace = boot_str.join(chain, " -> ")
+                            let at = source_span(text, ts.starts[i], ts.ends[i + 1])
+                            diagnostic(path, text, at, f"include cycle  {trace} -> {file}", "移除循环引用的 include 语句", color)
+                            unit.failures = unit.failures + 1
+                        else:
+                            boot_visit(unit, file, dirs, seen, chain, true, color)
+    chain.pop()
+    seen.insert(key, 2)
+
+fn load_unit(path: String, dirs: Vec[String], headers: Bool, color: Bool) -> SourceUnit:
+    let paths: Vec[String] = Vec.new()
+    let texts: Vec[String] = Vec.new()
+    let offsets: Vec[Int] = Vec.new()
+    var seen: Map[String, Int] = Map.new()
+    var chain: Vec[String] = Vec.new()
+    var unit = SourceUnit(lex(""), paths, texts, offsets, 0, lex(""), 0)
+    boot_visit(unit, path, boot_dirs(path, dirs), seen, chain, headers, color)
+    return unit

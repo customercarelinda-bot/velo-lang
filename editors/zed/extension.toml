@@ -1,0 +1,12 @@
+id = "velo"
+name = "Velo"
+version = "0.1.0"
+schema_version = 1
+authors = ["Velo contributors"]
+description = "Velo source files and the local velo-lsp language server"
+languages = ["languages/velo"]
+
+[language_servers.velo-lsp]
+name = "Velo Language Server"
+languages = ["Velo"]
+language_ids = { Velo = "velo" }

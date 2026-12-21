@@ -1,0 +1,6 @@
+from cli_demo import welcome
+from std.cli import parse_args
+
+fn main():
+    let name = parse_args().value_or("name", "")
+    print(welcome(name))

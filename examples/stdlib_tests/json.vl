@@ -1,0 +1,87 @@
+import std.json
+from std.json import Json, ToJson
+from std.test import assert, assert_eq, assert_near
+
+struct Point:
+    x: Int
+    y: Int
+
+impl ToJson for Point:
+    fn to_json(ref self) -> Json:
+        var result = json.object()
+        result.put("x", self.x)
+        result.put("y", self.y)
+        return result
+
+fn score(doc: Json) -> Option[Int]:
+    return doc.get("scores")?.at(1)?.as_int()
+
+fn name(doc: Json) -> Option[String]:
+    return doc.get("name")?.as_string()
+
+fn factor(doc: Json) -> Option[Float]:
+    return doc.at(1)?.as_float()
+
+fn main():
+    assert_eq(json.dumps([1, 2, 3]), "[1,2,3]")
+    assert_eq(json.dumps([[true, false], [true]]), "[[true,false],[true]]")
+    assert_eq(json.dumps(Point(7, 9)), "{\"x\":7,\"y\":9}")
+    let values: Map[String, Int] = Map.new()
+    values.insert("answer", 42)
+    assert_eq(json.dumps(values), "{\"answer\":42}")
+    assert_eq(json.dumps(values.get("answer")), "42")
+    assert_eq(json.dumps(values.get("missing")), "null")
+    assert_eq(json.dumps('λ'), "\"λ\"")
+    var added = json.array()
+    assert(added.push(true))
+    assert(added.push(2.5))
+    assert(not added.put("key", 1))
+    var doc = json.object()
+    assert(doc.put("scores", [9, 42, 17]))
+    assert(doc.put("name", "Velo\n你好"))
+    assert(doc.put("meta", json.null()))
+    assert_eq(doc.len(), 3)
+    assert_eq(doc.keys().len(), 3)
+    try:
+        let copy = json.loads(doc.pretty())?
+        assert_eq(copy.stringify(), json.stringify(doc))
+        assert_eq(copy.kind(), "object")
+        match name(copy):
+            case Some(text):
+                assert_eq(text, "Velo\n你好")
+            case none:
+                assert(false)
+        match score(copy):
+            case Some(n):
+                assert_eq(n, 42)
+            case none:
+                assert(false)
+        match copy.get("meta"):
+            case Some(value):
+                assert(value.is_null())
+            case none:
+                assert(false)
+        match copy.get("missing"):
+            case none:
+                assert(true)
+            case Some(unexpected):
+                assert(false)
+        let parsed = json.parse("[true,2.5,\"hi\"]")?
+        assert_eq(parsed.len(), 3)
+        assert_eq(json.dumps(parsed), "[true,2.5,\"hi\"]")
+        assert(added.push("hi"))
+        assert_eq(json.dumps(added), json.dumps(parsed))
+        match factor(parsed):
+            case Some(value):
+                assert_near(value, 2.5, 0.0)
+            case none:
+                assert(false)
+    catch detail:
+        print(detail)
+        assert(false)
+    match json.parse("{"):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    print("std.json ok")

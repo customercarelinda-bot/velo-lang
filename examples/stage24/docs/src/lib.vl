@@ -1,0 +1,22 @@
+### Measures the area of a plane figure.
+pub trait Measure:
+    ### Return the area in square units.
+    fn area(ref self) -> Int
+
+### A square described by the length of one side.
+pub struct Square:
+    pub side: Int
+
+impl Measure for Square:
+    fn area(ref self) -> Int:
+        return self.side * self.side
+
+### Return the area of a square.
+### ```velo @test
+### from guide_shapes import square_area
+### from std.test import assert_eq
+### assert_eq(square_area(6), 36)
+### ```
+pub fn square_area(side: Int) -> Int:
+    let square = Square(side)
+    return square.area()

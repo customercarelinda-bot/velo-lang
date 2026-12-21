@@ -1,0 +1,16 @@
+@inline(never)
+fn multiply(mut c: Vec[f64], a: Vec[f64], b: Vec[f64], n: Int):
+    for i in 0..n:
+        row = i * n
+        for k in 0..n:
+            factor = a[row + k]
+            offset = k * n
+            for j in 0..n:
+                c[row + j] = c[row + j] + factor * b[offset + j]
+
+n = input_int()
+a = [input_float()] * (n * n)
+b = [input_float()] * (n * n)
+var c = [0.0] * (n * n)
+multiply(c, a, b, n)
+println(sum(c))

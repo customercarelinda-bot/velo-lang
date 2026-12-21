@@ -1,0 +1,537 @@
+{
+  "name": "Velo",
+  "scopeName": "source.velo",
+  "fileTypes": [
+    "vl",
+    "vlh"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#compiler-attributes"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#context"
+    },
+    {
+      "include": "#brackets"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#veloplay"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#calls"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.velo",
+          "match": "###.*$"
+        },
+        {
+          "name": "comment.line.number-sign.velo",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.velo",
+          "begin": "\"\"\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.velo"
+            }
+          },
+          "end": "\"\"\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.velo"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.raw.velo",
+          "begin": "\\br\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.velo"
+            }
+          },
+          "end": "\"|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.velo"
+            }
+          },
+          "patterns": []
+        },
+        {
+          "name": "string.quoted.double.interpolated.velo",
+          "begin": "\\bf\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.velo"
+            }
+          },
+          "end": "\"|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.velo"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "name": "constant.character.escape.brace.velo",
+              "match": "\\{\\{|\\}\\}"
+            },
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.begin.velo"
+                }
+              },
+              "end": "\\}|$",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.interpolation.end.velo"
+                }
+              },
+              "contentName": "meta.embedded.expression.velo",
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            },
+            {
+              "name": "invalid.illegal.unescaped-brace.velo",
+              "match": "\\}"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.velo",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.velo"
+            }
+          },
+          "end": "\"|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.velo"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.velo",
+          "begin": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.velo"
+            }
+          },
+          "end": "'|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.velo"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.velo",
+          "match": "\\\\(?:[\\\\'\"nrt0]|u\\{[A-Fa-f0-9]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.velo",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "brackets": {
+      "name": "meta.brackets.velo",
+      "begin": "\\[",
+      "end": "\\]",
+      "beginCaptures": { "0": { "name": "punctuation.section.brackets.begin.velo" } },
+      "endCaptures": { "0": { "name": "punctuation.section.brackets.end.velo" } },
+      "patterns": [
+        {
+          "name": "keyword.control.comprehension.velo",
+          "match": "\\b(?:for|in|if)\\b"
+        },
+        { "include": "$self" }
+      ]
+    },
+    "compiler-attributes": {
+      "name": "meta.annotation.velo",
+      "match": "(@)(cfg|inline|cold|likely|unlikely|kernel|noarc|repr|export|extern|game|derive|soa|link|comptime|test)\\b(?:\\s*(\\()\\s*(C)\\s*(\\)))?",
+      "captures": {
+        "1": { "name": "punctuation.definition.annotation.velo" },
+        "2": { "name": "entity.name.function.decorator.compiler.velo" },
+        "3": { "name": "punctuation.section.velo" },
+        "4": { "name": "constant.language.abi.velo" },
+        "5": { "name": "punctuation.section.velo" }
+      }
+    },
+    "attributes": {
+      "name": "meta.annotation.velo",
+      "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.annotation.velo"
+        },
+        "2": {
+          "name": "entity.name.function.decorator.velo"
+        }
+      }
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "^\\s*(region)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?=:)",
+          "captures": {
+            "1": { "name": "keyword.control.region.velo" },
+            "2": { "name": "variable.other.region.velo" }
+          }
+        },
+        {
+          "match": "\\b(extern)\\s+(\"C\")(?=\\s+fn\\b)",
+          "captures": {
+            "1": { "name": "storage.modifier.extern.velo" },
+            "2": { "name": "string.quoted.double.abi.velo" }
+          }
+        },
+        {
+          "match": "^\\s*(include)\\s*(?:(<[^>\\r\\n]*(?:>|$))|(\"[^\"\\r\\n]*(?:\"|$)))",
+          "captures": {
+            "1": { "name": "keyword.control.import.velo" },
+            "2": { "name": "string.unquoted.header.velo" },
+            "3": { "name": "string.quoted.double.header.velo" }
+          }
+        },
+        {
+          "match": "\\b(macro)\\s+([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "storage.type.macro.velo" },
+            "2": { "name": "entity.name.function.macro.velo" }
+          }
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(!)(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.macro.velo" },
+            "2": { "name": "punctuation.definition.macro.velo" }
+          }
+        },
+        {
+          "match": "\\b(?:(fn)\\s+)?(__[A-Za-z][A-Za-z0-9_]*__)\\b(?=\\s*[\\[(])",
+          "captures": {
+            "1": { "name": "storage.type.function.velo" },
+            "2": { "name": "entity.name.function.operator.velo" }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.velo"
+            },
+            "2": {
+              "name": "entity.name.function.velo"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|class|enum|trait|type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.velo"
+            },
+            "2": {
+              "name": "entity.name.type.velo"
+            }
+          }
+        },
+        {
+          "match": "\\b(mod)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.velo"
+            },
+            "2": {
+              "name": "entity.name.namespace.velo"
+            }
+          }
+        },
+        {
+          "match": "\\b(const|static)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.velo"
+            },
+            "2": {
+              "name": "variable.other.constant.velo"
+            }
+          }
+        },
+        {
+          "match": "\\b(let|var)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.velo"
+            },
+            "2": {
+              "name": "variable.other.readwrite.velo"
+            }
+          }
+        }
+      ]
+    },
+    "context": {
+      "patterns": [
+        {
+          "name": "storage.modifier.comptime.velo",
+          "match": "\\bcomptime\\b(?=\\s*(?::|(?:pub\\s+)?fn\\b))"
+        },
+        {
+          "name": "storage.modifier.mut.velo",
+          "match": "\\bmut\\b(?=\\s+(?!(?:and|or|is|in|for|if)\\b)[A-Za-z_])"
+        },
+        {
+          "name": "storage.modifier.async.velo",
+          "match": "\\basync\\b(?=\\s+fn\\b)"
+        },
+        {
+          "match": "^\\s*(case|catch)\\b(?=\\s+[^=:\\s])",
+          "captures": {
+            "1": {
+              "name": "keyword.control.velo"
+            }
+          }
+        },
+        {
+          "name": "keyword.control.import.velo",
+          "match": "\\bas\\b(?=\\s+[A-Za-z_])"
+        },
+        {
+          "name": "keyword.other.constraint.velo",
+          "match": "\\bwhere\\b(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*:)"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.velo",
+          "match": "\\b(?:if|elif|else|match|for|in|while|loop|break|continue|return|defer|await|spawn|yield|try|raise|unsafe)\\b"
+        },
+        {
+          "name": "keyword.control.import.velo",
+          "match": "\\b(?:import|from|mod)\\b"
+        },
+        {
+          "name": "storage.type.velo",
+          "match": "\\b(?:fn|lambda|struct|class|enum|trait|impl|type)\\b"
+        },
+        {
+          "name": "storage.modifier.velo",
+          "match": "\\b(?:let|var|const|static|pub|ref|move)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.velo",
+          "match": "\\b(?:and|or|not|is)\\b"
+        },
+        {
+          "name": "constant.language.velo",
+          "match": "\\b(?:true|false|none)\\b"
+        },
+        {
+          "name": "variable.language.velo",
+          "match": "\\b(?:self|super)\\b"
+        },
+        {
+          "name": "storage.type.velo",
+          "match": "\\b(?:Self)\\b"
+        },
+        {
+          "name": "variable.language.wildcard.velo",
+          "match": "\\b(?:_)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.velo",
+          "match": "\\b0x[0-9a-fA-F](?:_?[0-9a-fA-F])*\\b"
+        },
+        {
+          "name": "constant.numeric.octal.velo",
+          "match": "\\b0o[0-7](?:_?[0-7])*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.velo",
+          "match": "\\b0b[01](?:_?[01])*\\b"
+        },
+        {
+          "name": "constant.numeric.float.velo",
+          "match": "\\b[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*(?:[eE][+-]?[0-9](?:_?[0-9])*)?|[eE][+-]?[0-9](?:_?[0-9])*)\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.velo",
+          "match": "\\b[0-9](?:_?[0-9])*\\b"
+        }
+      ]
+    },
+    "veloplay": {
+      "patterns": [
+        {
+          "name": "support.module.veloplay.velo",
+          "match": "\\b(std)(\\.)(game)\\b(?:(\\.)(audio|physics|tilemap|fx|ui|d3|net|i18n)\\b)?",
+          "captures": {
+            "2": { "name": "punctuation.separator.velo" },
+            "4": { "name": "punctuation.separator.velo" }
+          }
+        },
+        {
+          "match": "\\b(Color)\\s*(\\.)\\s*(Black|Blue|Cyan|DarkGray|Gold|Gray|Green|LightGray|Magenta|Navy|Orange|Pink|Purple|Red|Transparent|White|Yellow)\\b",
+          "captures": {
+            "1": { "name": "support.type.veloplay.velo" },
+            "2": { "name": "punctuation.separator.velo" },
+            "3": { "name": "support.constant.color.veloplay.velo" }
+          }
+        },
+        {
+          "match": "\\b(sfx)\\s*(\\.)\\s*(click|coin|explosion|gameover|hit|jump|laser|play_melody|powerup)\\b",
+          "captures": {
+            "1": { "name": "support.module.veloplay.velo" },
+            "2": { "name": "punctuation.separator.velo" },
+            "3": { "name": "support.function.veloplay.velo" }
+          }
+        },
+        {
+          "name": "support.type.veloplay.velo",
+          "match": "\\b(?:Align|Animator|Blend|Body|Camera|Camera2D|Camera3D|Canvas|Color|Event|EventKind|Filter|FlowField|Font|Grid|Key|Mat4|Mesh|Model|Mouse|Music|NetClient|NetServer|NinePatch|Packet|Pad|ParticleEmitter|PhysicsWorld|Quat|RayHit|RenderTarget|SceneManager|Shader|Shape|Sound|SpatialGrid|SpriteSheet|Synth|Texture|TileMap|Tween|Vec2|Vec3|Voice|Wave|Window)\\b"
+        },
+        {
+          "name": "support.function.veloplay.velo",
+          "match": "\\b(?:Circle|Polygon|Rect)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "support.module.veloplay.velo",
+          "match": "\\b(?:sfx|audio|input|time|ui|fx|d3|net)\\b(?=\\s*\\.)"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.module.std.velo",
+          "match": "\\b(std)(\\.)(ai|algo|async|cli|collections|crypto|csv|db|env|error|excel|ffi|fmt|fs|gpu|http|img|io|iter|json|math|mem|net|num|os|path|pdf|prelude|process|regex|save|simd|str|sync|task|test|text|time|wasm|zip)\\b",
+          "captures": {
+            "2": { "name": "punctuation.separator.velo" }
+          }
+        },
+        {
+          "name": "support.type.velo",
+          "match": "\\b(?:Int|UInt|Float|Char|Bool|Unit|String|Vec|Map|Array|Slice|Option|Result|Error|Iterator|Future|Task|Display|Eq|Hash|Send|[iu](?:8|16|32|64|size)|f32|f64|i32x8|i64x4|f32x8|f64x4|u8x16|str|bool|char|GpuDevice|GpuBuffer|Buffer|vec[234])\\b"
+        },
+        {
+          "name": "constant.language.enum.velo",
+          "match": "\\b(?:Some|Ok|Err)\\b"
+        },
+        {
+          "name": "variable.other.constant.velo",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
+        },
+        {
+          "name": "entity.name.type.velo",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    },
+    "calls": {
+      "patterns": [
+        {
+          "name": "support.function.velo",
+          "match": "(?<!\\.)\\b(?:print|println|input|input_int|input_float|input_ints|scan|abs|min|max|sum|divmod|gcd|lcm|pow|clamp|lerp|len|sort|sorted|reversed|swap|range|enumerate|zip|filter|map|glob|read_text|write_text|sleep_ms|rand_int|rand_float)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.velo",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b(?=\\s*(?:\\[[\\w., \\t\\[\\]]+\\]\\s*)?\\()"
+        },
+        {
+          "name": "variable.other.property.velo",
+          "match": "(?<=\\.)[A-Za-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.velo",
+          "match": "\\.\\.=?|->|=>|\\|>|==|!=|<=|>=|\\?[?.]|[+\\-*/%=<>?]"
+        },
+        {
+          "name": "punctuation.separator.velo",
+          "match": "[.,:]"
+        },
+        {
+          "name": "punctuation.section.velo",
+          "match": "[\\(\\)\\[\\]\\{\\}]"
+        }
+      ]
+    }
+  }
+}

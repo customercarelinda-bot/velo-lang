@@ -1,0 +1,6 @@
+include <ir.vlh>
+include <backend/x86_64_emit.vlh>
+
+### Optimized SSA to deterministic PE. Supply source metadata for field layouts.
+fn ssa_emit(graphs: Vec[IrGraph]) -> Vec[Int]
+fn ssa_emit_source(graphs: Vec[IrGraph], words: Vec[String], nodes: Vec[Int]) -> Vec[Int]

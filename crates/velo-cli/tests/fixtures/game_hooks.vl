@@ -1,0 +1,33 @@
+from std.test import assert
+
+@game(title: "VeloPlay hooks", width: 480, height: 300, fps: 120, vsync: false, resizable: false)
+fn init():
+    std.game.scenes().push("initial")
+    input.bind("jump", [Key.Space, Key.W, Pad.South])
+    time.scale = 0.5
+    println("init")
+
+fn on_event(e: Event):
+    if e.kind == EventKind.Resized:
+        println("resize")
+
+fn fixed_update(dt: f32):
+    assert(dt > 0.016 and dt < 0.017)
+    if std.game.scenes().current() == "initial" and not std.game.scenes().transitioning():
+        std.game.scenes().switch("next", fade: 0.1)
+        println("fixed")
+
+fn update(dt: f32):
+    assert(time.dt() == dt)
+    assert(time.alpha() >= 0.0 and time.alpha() < 1.0)
+    assert(time.scale == 0.5)
+    if time.elapsed() > 0.35:
+        assert(std.game.scenes().current() == "next")
+        assert(not std.game.scenes().transitioning())
+        assert(time.fps() > 0.0)
+        println("hooks ok")
+        std.game.request_close()
+
+fn draw(g: Canvas):
+    g.clear(0.12, 0.35, 0.65)
+    g.set_title(f"Hook test {time.fps()}")

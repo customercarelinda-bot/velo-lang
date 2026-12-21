@@ -1,0 +1,23 @@
+import std.csv
+import std.fs
+from std.test import assert
+
+struct Drop:
+    lane: Int
+    shift: Int
+    speed: Float
+
+fn main():
+    assert(fs.is_dir("assets"))
+    let rows = [["lane", "shift", "speed"],
+                ["1", "0", "165"], ["0", "0", "185"], ["2", "0", "200"],
+                ["2", "-1", "190"], ["0", "1", "200"], ["1", "1", "215"],
+                ["1", "-1", "245"], ["2", "-1", "260"], ["0", "1", "280"]]
+    csv.write("assets/chart.csv", rows)
+    let drops = csv.read_as[Drop]("assets/chart.csv")
+    assert(drops.len() == 9)
+    for d in drops:
+        assert(0 <= d.lane < 3 and -1 <= d.shift <= 1)
+        assert(0 <= d.lane + d.shift < 3)
+        assert(100.0 <= d.speed <= 320.0)
+    print(f"waves {drops.len() / 3}")

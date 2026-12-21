@@ -1,0 +1,122 @@
+include <opt.vlh>
+from std.test import assert_eq, assert_true
+
+fn graphs_for(source: String) -> Vec[IrGraph]:
+    let ts = lex(source)
+    let a = s_import_tree(ts.kinds)
+    assert_true(a.len() > 7)
+    let types = analyze(ts.words, ts.kinds, a, a[7])
+    assert_eq(types.errors.len(), 0)
+    return lower(ts, a, types, a[7])
+
+fn live_ops(g: IrGraph, op: String) -> Int:
+    var count = 0
+    for x in g.code:
+        if x.live and x.op == op:
+            count = count + 1
+    return count
+
+@test
+fn branch_and_inlining():
+    let graphs = graphs_for("fn twice(x: Int) -> Int:\n    return x * 2\nfn a() -> Int:\n    if 3 < 4:\n        return twice(21)\n    return 99\n")
+    let g = graphs[1]
+    assert_eq(live_ops(g, "call"), 1)
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(g, "call"), 0)
+    assert_eq(live_ops(g, "const"), 1)
+    for x in g.code:
+        if x.live:
+            assert_eq(x.immediate, 42)
+
+@test
+fn elif_chain_keeps_fallthrough():
+    let graphs = graphs_for("fn select(x: Int) -> Int:\n    if x == 1:\n        return 1\n    elif x == 2:\n        return 2\n    elif x == 3:\n        return 3\n    else:\n        return 4\n")
+    assert_eq(live_ops(graphs[0], "eq"), 3)
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(graphs[0], "eq"), 3)
+    var found = false
+    for x in graphs[0].code:
+        if x.live and x.op == "const" and x.immediate == 4:
+            found = true
+    assert_eq(found, true)
+
+@test
+fn loop_invariant_and_phi():
+    let graphs = graphs_for("fn total(n: Int) -> Int:\n    var i = 0\n    var sum = 0\n    while i < n:\n        sum = sum + n * 3\n        i = i + 1\n    return sum\n")
+    let g = graphs[0]
+    assert_eq(g.loops.len(), 1)
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(g, "phi"), 2)
+    assert_eq(live_ops(g, "mul"), 1)
+    for x in g.code:
+        if x.live and x.op == "mul":
+            assert_eq(x.home, g.loops[0].before)
+
+@test
+fn value_numbering_and_dce():
+    let graphs = graphs_for("fn combine(x: Int) -> Int:\n    let unused = x * 7\n    return (x + 1) * (x + 1)\n")
+    let g = graphs[0]
+    assert_eq(live_ops(g, "add"), 2)
+    assert_eq(live_ops(g, "mul"), 2)
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(g, "add"), 1)
+    assert_eq(live_ops(g, "mul"), 1)
+
+@test
+fn short_circuit_avoids_false_arm():
+    let graphs = graphs_for("fn pick(a: Vec[Int]) -> Bool:\n    return false and a[0] > 1\n")
+    let g = graphs[0]
+    assert_eq(live_ops(g, "index"), 1)
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(g, "index"), 0)
+
+@test
+fn moves_drop_once_in_reverse_order():
+    let graphs = graphs_for("struct Guard:\n    id: Int\nimpl Guard:\n    fn __drop__(mut self):\n        print(self.id)\nfn work():\n    let a = Guard(1)\n    let b = Guard(2)\n    let c = move a\n")
+    assert_eq(optimize(graphs), -1)
+    let g = graphs[1]
+    assert_eq(live_ops(g, "__drop__"), 2)
+    var expect = 1
+    for id in g.blocks[0].body:
+        let x = g.code[id]
+        if x.live and x.op == "__drop__":
+            let ctor = g.code[x.args[0]]
+            assert_eq(g.code[ctor.args[0]].immediate, expect)
+            expect = expect + 1
+    assert_eq(expect, 3)
+
+@test
+fn closure_body_is_not_eager():
+    let graphs = graphs_for("fn plus(x: Int) -> fn(Int) -> Int:\n    return lambda (v: Int) => x + v\n")
+    assert_eq(graphs.len(), 2)
+    assert_eq(optimize(graphs), -1)
+    for g in graphs:
+        if g.name == "plus":
+            assert_eq(live_ops(g, "closure"), 1)
+            assert_eq(live_ops(g, "add"), 0)
+        else:
+            assert_eq(live_ops(g, "param"), 2)
+            assert_eq(live_ops(g, "add"), 1)
+
+@test
+fn named_and_default_arguments():
+    let graphs = graphs_for("fn digits(x: Int, y: Int = 3) -> Int:\n    return x * 10 + y\nfn f() -> Int:\n    return digits(y: 2, x: 4) + digits(1)\n")
+    assert_eq(optimize(graphs), -1)
+    let g = graphs[1]
+    assert_eq(g.code[g.blocks[0].test].immediate, 55)
+
+@test
+fn result_error_cleans_the_region():
+    let graphs = graphs_for("@noarc\nfn f(r: Result[Int, Int]) -> Result[Int, Int]:\n    region arena:\n        let value = r?\n        return Ok(value)\n")
+    let g = graphs[0]
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(g, "region.leave"), 2)
+    assert_eq(live_ops(g, "is_ok"), 1)
+    assert_eq(live_ops(g, "retain"), 0)
+    assert_eq(live_ops(g, "release"), 0)
+
+@test
+fn fixed_arrays_keep_value_semantics():
+    let graphs = graphs_for("fn f() -> Int:\n    let xs: Array[Int, 2] = [1, 2]\n    var ys = xs\n    ys[0] = 5\n    return xs[0]\n")
+    assert_eq(optimize(graphs), -1)
+    assert_eq(live_ops(graphs[0], "copy"), 1)

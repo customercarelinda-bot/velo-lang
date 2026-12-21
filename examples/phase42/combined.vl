@@ -1,0 +1,22 @@
+from std.test import assert_eq
+@noarc fn view(move tag: String):
+    println(tag)
+
+@derive(Debug, Clone, Eq, Json, Save)
+@soa
+struct UnitInfo:
+    id: Int
+    hp: Int
+    name: String
+
+fn main():
+    let state = "patrol"
+    view(move state)
+    var entities = [UnitInfo(i, i * 9, "scout") for i in 0..5]
+    entities[3].hp = clamp(1000, 0, 100)
+    let clone = entities[3].clone()
+    let info = UnitInfo.from_json(clone.to_json())
+    assert_eq(info?.hp ?? -1, 100)
+    if 0 <= clone.id < entities.len() and "scout" in clone.name:
+        println(clone)
+    println("patrol")

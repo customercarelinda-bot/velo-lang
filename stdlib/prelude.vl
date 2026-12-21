@@ -1,0 +1,148 @@
+### Sorted filesystem matches, including recursive ** patterns.
+@extern("velo_std_glob")
+pub fn glob(pattern: String) -> Vec[String]
+
+### Inclusive integer bounds. Intended for games and simulations.
+@extern("velo_std_rand_int")
+pub fn rand_int(low: Int, high: Int) -> Int
+
+### Uniform sample between low and high, with defaults 0 and 1.
+@extern("velo_std_rand_float")
+pub fn rand_float(low: Float = 0.0, high: Float = 1.0) -> Float
+
+pub trait ClampValue:
+    fn clamp_less(self, ref other: Self) -> Bool
+
+impl ClampValue for Int:
+    @inline(always)
+    pub fn clamp_less(self, ref other: Int) -> Bool:
+        return self < other
+
+impl ClampValue for UInt:
+    @inline(always)
+    pub fn clamp_less(self, ref other: UInt) -> Bool:
+        return self < other
+
+impl ClampValue for Float:
+    @inline(always)
+    pub fn clamp_less(self, ref other: Float) -> Bool:
+        return self < other
+
+@inline
+pub fn clamp[T](value: T, low: T, high: T) -> T where T: ClampValue:
+    if value.clamp_less(ref low):
+        return low
+    if high.clamp_less(ref value):
+        return high
+    return value
+
+@inline
+pub fn lerp(a: Float, b: Float, t: Float) -> Float:
+    return a * (1.0 - t) + b * t
+
+### Print and flush an optional prompt, then read one UTF-8 line without its line ending.
+@extern("velo_std_input")
+pub fn input(prompt: String = "") -> String
+
+### Read one signed 64-bit decimal token from standard input.
+@extern("velo_std_input_int")
+pub fn input_int() -> Int
+
+### Read one double-precision floating-point token.
+@extern("velo_std_input_float")
+pub fn input_float() -> Float
+
+### Parse the integers on exactly one line. Blank lines produce an empty Vec.
+@extern("velo_std_input_ints")
+pub fn input_ints() -> Vec[Int]
+
+@extern("velo_std_input_token")
+fn input_token() -> String
+
+### Stateless handle to the same buffered stdin used by FastScanner.stdin().
+pub struct DefaultScanner:
+    marker: Int
+
+pub const scan: DefaultScanner = DefaultScanner(0)
+
+impl DefaultScanner:
+    ### A constant count above one returns a tuple directly in the caller's slots.
+    ### A runtime count returns Vec[Int] and supports checked parallel unpacking.
+    @inline
+    pub fn i64(ref self, count: Int = 1) -> Int:
+        return input_int()
+
+    @inline
+    pub fn f64(ref self) -> Float:
+        return input_float()
+
+    @inline
+    pub fn str(ref self) -> String:
+        return input_token()
+
+import std.collections
+from std.test import assert
+
+### Apply a predicate once per element, preserving the original order.
+pub fn filter[T](items: Vec[T], predicate: fn(T) -> Bool) -> Vec[T]:
+    return items.filter(predicate)
+
+pub fn map[T, U](items: Vec[T], transform: fn(T) -> U) -> Vec[U]:
+    return items.map(transform)
+
+### Sort in place. sorted returns a separate vector.
+pub fn sort[T](mut items: Vec[T]):
+    items.sort()
+
+pub fn sorted[T](items: Vec[T]) -> Vec[T]:
+    copy = [value for value in items]
+    copy.sort()
+    return copy
+
+pub fn reversed[T](items: Vec[T]) -> Vec[T]:
+    copy = [value for value in items]
+    copy.reverse()
+    return copy
+
+pub fn enumerate[T](items: Vec[T], start: Int = 0) -> Vec[(Int, T)]:
+    return [(start + i, items[i]) for i in 0..items.len()]
+
+### Stop at the shorter input, just like Python's two-way zip.
+pub fn zip[A, B](left: Vec[A], right: Vec[B]) -> Vec[(A, B)]:
+    var n = left.len()
+    if right.len() < n:
+        n = right.len()
+    return [(left[i], right[i]) for i in 0..n]
+
+pub fn swap[T](mut left: T, mut right: T):
+    left, right = right, left
+
+### One argument means [0, stop). The two/three argument form also accepts a negative step.
+pub fn range(stop: Int) -> Vec[Int]:
+    return [i for i in 0..stop]
+
+pub fn range_step(start: Int, stop: Int, step: Int = 1) -> Vec[Int]:
+    assert(step != 0)
+    let result: Vec[Int] = Vec.new()
+    var i = start
+    while (step > 0 and i < stop) or (step < 0 and i > stop):
+        result.push(i)
+        let next = i + step
+        if (step > 0 and next <= i) or (step < 0 and next >= i):
+            break
+        i = next
+    return result
+
+### Exact integer power by repeated squaring. Floating operands use std.math.pow.
+pub fn pow(base: Int, exponent: Int) -> Int:
+    assert(exponent >= 0)
+    var factor = base
+    var n = exponent
+    var result = 1
+    while n > 0:
+        if n % 2 == 1:
+            result = result * factor
+        n = n / 2
+        if n > 0:
+            factor = factor * factor
+    return result

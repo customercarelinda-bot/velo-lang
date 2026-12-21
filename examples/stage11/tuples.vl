@@ -1,0 +1,25 @@
+fn split(n: Int, d: Int) -> (Int, Int):
+    return n / d, n % d
+
+fn labels() -> (String, String):
+    return "left", "right"
+
+fn main():
+    var a, b = 10, 3
+    a, b = b, a
+    print(a)
+    print(b)
+
+    q, r = split(b, a)
+    print(q)
+    print(r)
+    let pair = divmod(17, 5)
+    x, y = pair
+    print(x + y)
+
+    var left, right = labels()
+    left, right = right, left
+    print(left)
+    print(right)
+    for (k, v) in [(2, 3), (4, 5)]:
+        print(k * v)

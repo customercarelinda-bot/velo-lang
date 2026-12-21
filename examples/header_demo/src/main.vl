@@ -1,0 +1,16 @@
+include <geometry.vlh>
+include "../include/geometry.vlh"
+from std.test import assert_eq
+
+fn main():
+    let result = 7
+    let point = Point(3, 4)
+    show_distance!(point)
+    print(result)
+    print(scaled!(result))
+    print(MODE)
+
+@test
+fn geometry_test():
+    assert_eq(norm_squared(Point(3, 4)), 25)
+    assert_eq(UNIT, 4)

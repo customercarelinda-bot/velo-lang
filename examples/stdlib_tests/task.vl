@@ -1,0 +1,10 @@
+from std.task import sleep_ms
+from std.async import join
+
+async fn later() -> String:
+    await sleep_ms(1)
+    return "std.task ok"
+
+fn main():
+    job = spawn later()
+    print(join(job))

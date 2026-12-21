@@ -1,0 +1,6 @@
+include <geometry.vlh>
+from guide_shapes import square_area
+
+fn main():
+    print(square_area(6))
+    print(perimeter(6))

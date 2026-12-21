@@ -1,0 +1,77 @@
+include <lexer.vlh>
+include <parser.vlh>
+include <sema.vlh>
+from std.test import assert_eq, assert_true
+
+fn semantic_probe(source: String) -> Semantic:
+    let tokens = lex(source)
+    let nodes = s_import_tree(tokens.kinds)
+    assert_eq(tokens.errors.len(), 0)
+    assert_true(nodes.len() > 7)
+    return analyze(tokens.words, tokens.kinds, nodes, nodes[7])
+
+@test
+fn constant_generic_table():
+    let source = """comptime fn squares[const N: usize]() -> Array[Int, N]:
+    var values: Array[Int, N] = [0] * N
+    for i in 0..N:
+        values[i] = i * i
+    return values
+
+const TABLE: Array[Int, 8] = squares[8]()
+const LAST: Int = comptime:
+    return TABLE[7]
+const SUM: Int = comptime:
+    var total = 0
+    for item in TABLE:
+        total = total + item
+    return total
+"""
+    let result = semantic_probe(source)
+    assert_eq(result.errors.len(), 0)
+    assert_true(result.instances.contains("squares[8]"))
+    assert_true(result.constants.contains("[0, 1, 4, 9, 16, 25, 36, 49]"))
+    assert_true(result.constants.contains("49"))
+    assert_true(result.constants.contains("140"))
+
+@test
+fn transitive_specialization():
+    let source = """struct Box[T]:
+    value: T
+
+fn unbox[T](item: Box[T]) -> T:
+    return item.value
+
+fn read_box[T](item: Box[T]) -> T:
+    return unbox(item)
+
+fn main():
+    let a = Box(49)
+    let b = Box("Velo")
+    let values = Vec.new()
+    values.push(read_box(a))
+    print(read_box(b))
+"""
+    let result = semantic_probe(source)
+    assert_eq(result.errors.len(), 0)
+    assert_true(result.types.contains("Vec[Int]"))
+    for name in ["Box", "read_box", "unbox"]:
+        assert_true(result.instances.contains(name + "[Int]"))
+        assert_true(result.instances.contains(name + "[String]"))
+    assert_true(not result.instances.contains("unbox[T]"))
+
+@test
+fn reject_readonly_and_aliasing():
+    let source = """fn bad(view: Vec[Int]):
+    view[0] = 4
+
+fn write(mut dest: Vec[Int], source: Vec[Int]):
+    dest[0] = source[0]
+
+fn main():
+    var data = [2]
+    write(data, data)
+"""
+    let result = semantic_probe(source)
+    assert_true(result.messages.contains("cannot mutate read-only parameter 'view'"))
+    assert_true(result.messages.contains("conflicting argument borrows"))

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050a16">
+<meta name="description" content="在线试玩 Velo Defender V · 长夜守望、青苔哨塔、柚子弹弓与琥珀空庭。下载长夜守望桌面版与完整工程，探索 Velo 游戏开发。">
+<title>VeloPlay 游戏引擎 · 在线试玩展厅</title><link rel="icon" type="image/svg+xml" href="/brand/velo-icon.svg">
+<link rel="stylesheet" href="/src/site.css">
+</head>
+<body data-page="play">
+<header id="top"><div class="wrap navbar">
+  <a class="brand" href="/" aria-label="Velo 首页"><img src="/brand/png/velo-logo-128.png" width="37" height="37" alt="">Velo</a>
+  <nav id="nav"><a href="/#release">下载中心</a><a href="/#library">标准库</a><a href="/#benchmarks">性能实验室</a><a href="/play/" aria-current="page">游戏展厅</a><a href="/learn/">学习中心</a><a href="/gamedev/">游戏开发</a><a href="/docs/">API 文档</a></nav>
+  <a class="small-dl" data-download><i data-icon="download"></i> 下载 Studio</a>
+  <button class="hamburger" aria-label="切换导航菜单" aria-controls="nav" aria-expanded="false"><i data-icon="menu"></i></button>
+</div></header>
+<main class="wrap gallery">
+  <div class="gallery-head">
+    <div><div class="eyebrow"><span class="live"></span> VELOPLAY　/　游戏展厅</div><h1>Velo<span>Play</span> 游戏引擎</h1></div>
+    <a href="/gamedev/" class="button secondary">从入门到发布 <i data-icon="arrow-right"></i></a>
+  </div>
+  <div class="arcade">
+    <div class="stage-column">
+      <div class="machine">
+        <iframe allow="autoplay; fullscreen" title="在线试玩" id="player"></iframe>
+      </div>
+      <div class="game-download" id="defender-download" hidden>
+        <a class="button main" href="/games/defender/VeloDefender.exe" download><i data-icon="download"></i>下载《长夜守望》</a>
+        <span><i data-icon="windows"></i> Windows x64 · <span id="desktop-size"></span></span>
+        <a class="game-digest" href="/games/defender/VeloDefender.exe.sha256" download>SHA-256</a>
+      </div>
+    </div>
+    <aside class="games">
+      <div id="selection" aria-label="选择游戏"></div>
+      <div class="instructions"><div class="eyebrow" id="game-type"></div>
+        <h2 id="game-name"></h2>
+        <p id="objective"></p>
+        <dl id="bindings"></dl>
+      </div>
+    </aside>
+  </div>
+  <div class="game-source">
+    <div class="source-head">
+      <div><div class="eyebrow"><i data-icon="code"></i> SOURCE</div><h2 id="section-title"></h2></div>
+      <a class="button secondary" id="save-source" download><i data-icon="download"></i><span id="source-name">下载完整 .vl</span></a>
+    </div>
+    <p id="source-note" hidden>游戏用 A* 计算行军路线，用状态机（FSM）管理冲刺和首领狂暴。工程包包含源码、贴图与中英文本，解压后可用 Velo 5.0 工具链运行。</p>
+    <div class="codeblock">
+      <div class="codebar"><div><button id="portion">核心节选</button><button id="entire">完整源码</button></div><button data-copy-code>复制</button></div>
+      <pre><code id="listing"></code></pre>
+    </div>
+  </div>
+  <div class="next-lesson"><div><h2>把游戏改成自己的版本</h2><p>跟着《天穹接力》制作图集、设计波次、编写状态机，最后打包到桌面和网页。用 Velo Studio 打开游戏入口，按 F11 运行。</p></div><a class="button main" href="/gamedev/">开始第一课 <i data-icon="arrow-right"></i></a></div>
+</main>
+<footer><div class="wrap"><a href="/" class="brand"><img width="29" height="29" src="/brand/png/velo-logo-128.png" alt="">Velo</a>
+<span>Velo 编程语言</span><a href="/learn/">学习路线</a><a href="/docs/">API 文档</a><a href="/#release">版本说明</a><a href="#top">返回顶部 ↑</a></div></footer>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="/src/play.ts"></script>
+</body></html>

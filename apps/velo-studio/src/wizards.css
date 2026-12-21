@@ -1,0 +1,37 @@
+dialog.wizard { width: min(580px, 90vw); max-width: none; padding: 26px }
+.wizard p { font-size: 12px; margin: 9px 0 }
+.wizard code { display: block; font-family: var(--mono); overflow-wrap: anywhere; user-select: text }
+.wizard fieldset {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0;
+  padding: 0;
+  border: none;
+}
+.wizard fieldset label {
+  display: grid;
+  position: relative;
+  grid-column: span 2;
+  align-content: start;
+  gap: 6px;
+  padding: 15px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.wizard fieldset label:nth-last-child(-n+2) { grid-column: span 3 }
+.wizard fieldset label:hover { background: var(--hover) }
+.wizard fieldset label:has(:checked) { border-color: var(--accent); background: var(--sel) }
+.wizard fieldset label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px }
+.wizard fieldset label svg { margin-bottom: 6px; color: var(--blue) }
+.wizard fieldset label:has(:checked) svg { color: var(--accent) }
+.wizard fieldset span { font-size: 12px; line-height: 1.6; color: var(--dim) }
+.wizard input[type=radio] { position: absolute; top: 14px; right: 14px; width: 15px; height: 15px; margin: 0; accent-color: var(--accent) }
+#projectName { margin-top: 8px; font-family: var(--mono) }
+#projectName:focus { border-color: var(--accent) }
+#hotReload[aria-pressed=true] { color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, transparent) }
+#hotReload[aria-pressed=true] svg { fill: currentColor }
+#newProject svg { color: var(--accent) }
+@media(max-width:1180px) { #newProject span, #hotReload span { display: none } }

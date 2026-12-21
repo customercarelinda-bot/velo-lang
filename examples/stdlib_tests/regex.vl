@@ -1,0 +1,38 @@
+import std.regex
+from std.test import assert, assert_eq
+
+fn main():
+    try:
+        let names = regex.compile(r"([a-z]+)=(\d+)")?
+        let input = "a=10 b=20"
+        assert(names.is_match(input))
+        assert(not names.is_match("a="))
+        assert_eq(names.find_all(input)[1], "b=20")
+        assert_eq(names.replace(input, "$2:$1"), "10:a 20:b")
+        match names.group(input, 2):
+            case Some(value):
+                assert_eq(value, "10")
+            case none:
+                assert(false)
+        match names.find("missing"):
+            case none:
+                assert(true)
+            case Some(unexpected):
+                assert(false)
+        let words = regex.split(r"\s+", "foo  bar\tbaz")?
+        assert_eq(words.len(), 3)
+        assert_eq(words[2], "baz")
+        let digits = regex.find_all(r"\d+", "x42 y100")?
+        assert_eq(digits[0], "42")
+        let escaped = regex.escape("a+b")
+        assert(regex.is_match(escaped, "a+b")?)
+        assert(not regex.is_match(escaped, "aaab")?)
+    catch detail:
+        print(detail)
+        assert(false)
+    match regex.compile("["):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    print("std.regex ok")

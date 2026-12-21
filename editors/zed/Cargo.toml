@@ -1,0 +1,14 @@
+[package]
+name = "velo-zed"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7"
+
+# Zed 独立构建 WASM 扩展，主工作区只包含原生工具链。
+[workspace]

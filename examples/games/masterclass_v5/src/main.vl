@@ -1,0 +1,227 @@
+from std.game import Window, Canvas, SpriteSheet, Key, Mouse, input, time
+from std.game.audio import sfx
+from std.ai import FSM
+from std.save import SaveFile
+from std.os import env_or
+from std.test import assert
+import std.csv
+
+struct Drop:
+    lane: Int
+    shift: Int
+    speed: Float
+
+class Round:
+    index: Int
+    player: Int
+    target: Int
+    y: Float
+    lives: Int
+    combo: Int
+    points: Int
+    ai: FSM
+    stage: String
+    flash: Float
+
+fn brain() -> FSM:
+    let f = FSM.new("fall")
+    f.on("fall", "blocked", "swerve").on("fall", "clear", "dive")
+    f.on("swerve", "aligned", "dive")
+    return f
+
+fn begin(first: Drop) -> Round:
+    return Round(0, 1, first.lane, 98.0, 3, 0, 0, brain(), "play", 0.0)
+
+fn advance(mut r: Round, chart: Vec[Drop], dt: Float):
+    let d = chart[r.index]
+    r.flash = max(0.0, r.flash - dt)
+    r.y = r.y + d.speed * dt
+    if r.ai.state() == "fall" and r.y >= 220.0:
+        if r.player == d.lane and d.shift != 0:
+            r.ai.send("blocked")
+            r.target = d.lane + d.shift
+        else:
+            r.ai.send("clear")
+    if r.ai.state() == "swerve" and r.y >= 300.0:
+        r.ai.send("aligned")
+    if r.y < 420.0:
+        return
+    if r.player == r.target:
+        r.combo = r.combo + 1
+        r.points = r.points + 100 + 5 * r.combo
+        sfx.coin()
+    else:
+        r.lives = r.lives - 1
+        r.combo = 0
+        sfx.hit()
+    r.flash = 0.25
+    if r.lives == 0:
+        r.stage = "lost"
+    elif r.index + 1 == chart.len():
+        r.stage = "won"
+    else:
+        r.index = r.index + 1
+        r.target = chart[r.index].lane
+        r.y = 98.0
+        r.ai = brain()
+
+fn center(lane: Int) -> Float:
+    if lane == 0:
+        return 140.0
+    if lane == 1:
+        return 324.0
+    return 508.0
+
+fn control(mut r: Round):
+    let p = input.mouse_pos()
+    for i in 0..3:
+        if input.pressed(Key.Digit1 + i):
+            r.player = i
+        if input.mouse_pressed(Mouse.Left) and 74.0 <= p.y < 486.0:
+            if center(i) - 92.0 <= p.x < center(i) + 92.0:
+                r.player = i
+
+fn store_best(slot: String, points: Int) -> Bool:
+    match SaveFile.save(slot, points):
+        case Ok(_):
+            return true
+        case Err(_):
+            return false
+
+fn draw(g: Canvas, art: SpriteSheet, r: Round, chart: Vec[Drop], best: Int, saved: Bool):
+    let mint = 0x6FEBD7FF
+    let amber = 0xFFBE67FF
+    g.clear_color(0x080F27FF)
+    g.text("SKY  RELAY    /    天穹接力", 48.0, 22.0, 26.0, mint)
+    g.text(f"波次   {r.index / 3 + 1} / {chart.len() / 3}", 454.0, 29.0, 20.0)
+    for i in 0..3:
+        let x = center(i)
+        var color = 0x141F41FF
+        if r.player == i:
+            color = 0x153953FF
+        g.round_rect(x - 88.0, 74.0, 176.0, 412.0, 12.0, color)
+        g.text(f"{i + 1}", x - 7.0, 451.0, 22.0)
+        var tick = 100.0
+        for j in 0..10:
+            g.circle(x - 74.0, tick, 2.0, 0x93ABC766)
+            tick = tick + 38.0
+    g.line(54.0, 220.0, 594.0, 220.0, 0xFFBE6788, 2.0)
+    g.line(54.0, 420.0, 594.0, 420.0, 0x6FEBD788, 2.0)
+    let px = center(r.player)
+    g.round_rect(px - 74.0, 416.0, 148.0, 8.0, 4.0, mint)
+    g.frame(art, 0, px - 32.0, 381.0, 64.0, 64.0)
+    if r.flash > 0.0:
+        var ring = mint
+        if r.combo == 0:
+            ring = 0xFF635AFF
+        g.circle(px, 420.0, 68.0 - 140.0 * r.flash, ring, stroke: 4.0)
+    if r.stage == "play":
+        var x = center(r.target)
+        if r.ai.state() == "swerve":
+            let origin = center(chart[r.index].lane)
+            x = origin + (x - origin) * (r.y - 220.0) / 80.0
+        g.line(x, r.y - 30.0, x, r.y, 0xFC814646, 12.0)
+        g.frame(art, 1, x - 28.0, r.y - 28.0, 56.0, 56.0)
+    g.round_rect(628.0, 74.0, 284.0, 412.0, 14.0, 0x141F41FF)
+    g.text("本局得分", 655.0, 104.0, 18.0, mint)
+    g.text(f"{r.points}", 652.0, 132.0, 44.0)
+    g.text(f"最佳   {best}", 655.0, 199.0, 20.0, amber)
+    g.text(f"护盾   {r.lives}     连击   {r.combo}", 655.0, 240.0, 19.0)
+    g.text("过金线时可能变轨", 655.0, 332.0, 19.0, amber)
+    g.text("在绿线上接住流星", 655.0, 371.0, 19.0, mint)
+    if not saved:
+        g.text("纪录写入失败", 655.0, 429.0, 18.0, 0xFF917FFF)
+    if r.stage != "play":
+        var label = "天穹接力"
+        if r.stage == "won":
+            label = "守住了！"
+        elif r.stage == "lost":
+            label = "护盾耗尽"
+        g.round_rect(102.0, 171.0, 444.0, 140.0, 18.0, 0x08122CFA)
+        g.text(label, 254.0, 192.0, 34.0, amber)
+        g.text("空格或点按开始新一局", 215.0, 256.0, 20.0)
+    g.text("按 1 / 2 / 3 或点按轨道移动    ·    Esc 退出", 48.0, 501.0, 18.0)
+
+@cfg(not(arch = "wasm32"))
+fn automated() -> Bool:
+    return env_or("VELOPLAY_HEADLESS", "") == "1"
+
+@cfg(arch = "wasm32")
+fn automated() -> Bool:
+    return false
+
+@cfg(not(arch = "wasm32"))
+fn verify(r: Round, slot: String, trial: Int, saved: Bool, count: Int):
+    let perfect = 100 * count + 5 * count * (count + 1) / 2
+    assert(saved)
+    if trial == 1:
+        assert(r.stage == "won" and r.points == perfect and r.lives == 3)
+    else:
+        assert(r.stage == "lost" and r.points == 0 and r.lives == 0)
+    assert(SaveFile.load_or(slot, -1) == perfect)
+    print(f"{r.stage} {r.points} lives {r.lives}")
+
+@cfg(arch = "wasm32")
+fn verify(r: Round, slot: String, trial: Int, saved: Bool, count: Int):
+    return
+
+fn main():
+    let window = Window.open("Sky Relay", width: 960, height: 540, fps: 0, vsync: true, resizable: true)
+    defer:
+        window.close()
+    let g = window.canvas()
+    let art = SpriteSheet.grid("assets/sky.png", 2, 1)
+    let chart = csv.read_as[Drop]("assets/chart.csv")
+    if chart.len() == 0 or chart.len() % 3 != 0:
+        return
+    for d in chart:
+        if not (0 <= d.lane < 3 and -1 <= d.shift <= 1 and 0 <= d.lane + d.shift < 3):
+            return
+        if not (100.0 <= d.speed <= 320.0):
+            return
+    var slot = "skyrelay"
+    var trial = 0
+    var frames = 0
+    var r = begin(chart[0])
+    r.stage = "ready"
+    if automated():
+        slot = "skyrelay_test"
+        trial = 1
+        r.stage = "play"
+    var best = SaveFile.load_or(slot, 0)
+    if trial > 0:
+        best = 0
+    var saved = true
+    while window.next_frame():
+        if input.pressed(Key.Escape):
+            break
+        if r.stage != "play":
+            if input.pressed(Key.Space) or input.mouse_pressed(Mouse.Left):
+                r = begin(chart[0])
+        else:
+            if trial == 0:
+                control(r)
+                advance(r, chart, min(0.05, time.dt()))
+            else:
+                for tick in 0..12:
+                    r.player = r.target
+                    if trial == 2:
+                        r.player = (r.target + 1) % 3
+                    advance(r, chart, 1.0 / 60.0)
+                    if r.stage != "play":
+                        break
+            if r.stage != "play" and r.points > best:
+                best = r.points
+                saved = store_best(slot, best)
+        draw(g, art, r, chart, best, saved)
+        window.present()
+        if trial > 0:
+            frames = frames + 1
+            if r.stage != "play":
+                verify(r, slot, trial, saved, chart.len())
+                if trial == 2:
+                    break
+                trial = 2
+                r = begin(chart[0])
+            if frames >= 20 * (chart.len() + 3):
+                break

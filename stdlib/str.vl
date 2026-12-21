@@ -1,0 +1,155 @@
+### Finds and slices use UTF-8 byte offsets. char_len counts Unicode scalar values.
+@extern("velo_std_str_split")
+pub fn split(text: String, separator: String) -> Vec[String]
+
+@extern("velo_std_str_words")
+pub fn split_whitespace(text: String) -> Vec[String]
+
+@extern("velo_std_str_lines")
+pub fn lines(text: String) -> Vec[String]
+
+@extern("velo_std_str_join")
+pub fn join(parts: Vec[String], separator: String) -> String
+
+@extern("velo_std_str_trim")
+pub fn trim(text: String) -> String
+
+@extern("velo_std_str_trim_start")
+pub fn trim_start(text: String) -> String
+
+@extern("velo_std_str_trim_end")
+pub fn trim_end(text: String) -> String
+
+### A missing substring has offset -1.
+@extern("velo_std_str_find")
+pub fn find(text: String, part: String) -> Int
+
+@extern("velo_std_str_rfind")
+pub fn rfind(text: String, part: String) -> Int
+
+@extern("velo_std_str_count")
+pub fn count(text: String, part: String) -> Int
+
+@extern("velo_std_str_ends_with")
+pub fn ends_with(text: String, suffix: String) -> Bool
+
+@extern("velo_std_str_starts_with")
+pub fn starts_with(text: String, prefix: String) -> Bool
+
+@extern("velo_std_str_replace")
+pub fn replace(text: String, part: String, replacement: String) -> String
+
+@extern("velo_std_str_lower")
+pub fn lower(text: String) -> String
+
+@extern("velo_std_str_upper")
+pub fn upper(text: String) -> String
+
+@extern("velo_std_str_char_len")
+pub fn char_len(text: String) -> Int
+
+@extern("velo_std_str_chars")
+pub fn chars(text: String) -> Vec[Char]
+
+@extern("velo_std_str_bytes")
+pub fn bytes(text: String) -> Vec[Int]
+
+@extern("velo_std_str_from_utf8")
+pub fn from_utf8(data: Vec[Int]) -> Result[String, String]
+
+### Parse a signed decimal integer after trimming whitespace. Reject overflow and trailing text.
+@extern("velo_std_str_parse_int")
+pub fn parse_int(text: String) -> Result[Int, String]
+
+### Accept a decimal point and an optional signed exponent. The result must be finite.
+@extern("velo_std_str_parse_float")
+pub fn parse_float(text: String) -> Result[Float, String]
+
+pub fn byte_len(text: String) -> Int:
+    return std.text.byte_len(ref text)
+
+pub fn contains(text: String, part: String) -> Bool:
+    return find(text, part) >= 0
+
+pub fn strip_prefix(text: String, prefix: String) -> String:
+    if starts_with(text, prefix):
+        return text[byte_len(prefix):]
+    return text
+
+pub fn strip_suffix(text: String, suffix: String) -> String:
+    if ends_with(text, suffix):
+        return text[:byte_len(text) - byte_len(suffix)]
+    return text
+
+impl String:
+    pub fn parse_int(ref self) -> Result[Int, String]:
+        return parse_int(self)
+
+    pub fn parse_float(ref self) -> Result[Float, String]:
+        return parse_float(self)
+
+    pub fn split(ref self, separator: String) -> Vec[String]:
+        return split(self, separator)
+
+    pub fn split_whitespace(ref self) -> Vec[String]:
+        return split_whitespace(self)
+
+    pub fn lines(ref self) -> Vec[String]:
+        return lines(self)
+
+    pub fn join(ref self, parts: Vec[String]) -> String:
+        return join(parts, self)
+
+    pub fn trim(ref self) -> String:
+        return trim(self)
+
+    pub fn trim_start(ref self) -> String:
+        return trim_start(self)
+
+    pub fn trim_end(ref self) -> String:
+        return trim_end(self)
+
+    pub fn find(ref self, part: String) -> Int:
+        return find(self, part)
+
+    pub fn rfind(ref self, part: String) -> Int:
+        return rfind(self, part)
+
+    pub fn count(ref self, part: String) -> Int:
+        return count(self, part)
+
+    pub fn contains(ref self, part: String) -> Bool:
+        return contains(self, part)
+
+    pub fn starts_with(ref self, prefix: String) -> Bool:
+        return starts_with(self, prefix)
+
+    pub fn ends_with(ref self, suffix: String) -> Bool:
+        return ends_with(self, suffix)
+
+    pub fn strip_prefix(ref self, prefix: String) -> String:
+        return strip_prefix(self, prefix)
+
+    pub fn strip_suffix(ref self, suffix: String) -> String:
+        return strip_suffix(self, suffix)
+
+    pub fn replace(ref self, part: String, replacement: String) -> String:
+        return replace(self, part, replacement)
+
+    pub fn lower(ref self) -> String:
+        return lower(self)
+
+    pub fn upper(ref self) -> String:
+        return upper(self)
+
+    pub fn byte_len(ref self) -> Int:
+        return byte_len(self)
+
+    pub fn char_len(ref self) -> Int:
+        return char_len(self)
+
+    pub fn chars(ref self) -> Vec[Char]:
+        return chars(self)
+
+    pub fn bytes(ref self) -> Vec[Int]:
+        return bytes(self)

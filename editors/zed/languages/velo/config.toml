@@ -1,0 +1,7 @@
+name = "Velo"
+path_suffixes = ["vl", "vlh"]
+line_comments = ["# "]
+tab_size = 4
+hard_tabs = false
+increase_indent_pattern = ':\s*(#.*)?$'
+decrease_indent_pattern = '^\s*(elif|else|catch)\b'

@@ -1,0 +1,15 @@
+fn apply(f: fn(Int) -> Int, value: Int) -> Int:
+    return f(value)
+
+fn square(x: Int) -> Int:
+    return x * x
+
+fn tag(name: String) -> fn(Int) -> String:
+    return lambda (n: Int) => f"{name}:{n}"
+
+fn main():
+    let f = tag("item")
+    print(f(apply(square, 5)))
+    let transforms = [square, lambda (x: Int) => x + 1]
+    let index = 1
+    print(transforms[index](41))

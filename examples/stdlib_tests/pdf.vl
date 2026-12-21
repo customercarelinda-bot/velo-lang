@@ -1,0 +1,42 @@
+import std.pdf as pdf
+from std.pdf import PdfDoc
+import std.fs as fs
+import std.str as strings
+from std.test import assert, assert_eq
+
+@test
+fn pdf_text_and_pages():
+    try:
+        root = fs.make_temp_dir()?
+        file = fs.join(root, "manual.pdf")
+        defer:
+            fs.remove_file(file)
+            fs.remove_dir(root)
+        match PdfDoc.new().save(file):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+        PdfDoc.new().add_page().draw_text("Velo (5.0)").save(file)?
+        assert_eq(pdf.page_count(file)?, 1)
+        assert_eq(strings.trim(pdf.extract_text(file)?), "Velo (5.0)")
+        doc = PdfDoc.new().add_page().draw_text("游戏手册", 50, 750, 24)
+        doc.add_page(360, 480).draw_text("Level 2\n第二关", x: 30, y: 420, size: 12)
+        doc.save(file)?
+        assert_eq(pdf.page_count(file)?, 2)
+        content = pdf.extract_text(file)?
+        assert(strings.contains(content, "游戏手册"))
+        assert(strings.contains(content, "Level 2"))
+        assert(strings.contains(content, "第二关"))
+        match pdf.extract_text(fs.join(root, "missing")):
+            case Err(detail):
+                assert(detail != "")
+            case Ok(_):
+                assert(false)
+    catch message:
+        print(message)
+        assert(false)
+
+fn main():
+    pdf_text_and_pages()
+    print("std.pdf ok")

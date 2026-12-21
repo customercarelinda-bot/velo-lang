@@ -1,0 +1,18 @@
+@noarc module
+
+class Literal:
+    value: Int
+
+struct Add:
+    left: ref[tree] Literal
+    right: ref[tree] Literal
+
+fn evaluate(expr: ref[t] Add) -> Int:
+    return expr.left.value + expr.right.value
+
+fn main():
+    region tree:
+        let left = tree.alloc(Literal(19))
+        let right = tree.alloc(Literal(23))
+        let expr = tree.alloc(Add(left, right))
+        print(evaluate(ref expr))

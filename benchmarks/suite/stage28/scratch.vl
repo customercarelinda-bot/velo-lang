@@ -1,0 +1,13 @@
+@inline(never)
+fn scratch(n: Int, value: Int) -> Int:
+    a = [value] * n
+    var s = 0
+    for i in 0..n:
+        s = s + a[i]
+    return s
+
+n, repeats = scan.i64(2)
+var total = 0
+for i in 0..repeats:
+    total = total + scratch(n, i)
+println(total)

@@ -1,0 +1,22 @@
+# These checked arithmetic steps are large enough to exercise the hot inline budget.
+fn mix(x: Int) -> Int:
+    var y = x
+    y = (y * 37 + 11) % 997
+    y = (y * 37 + 13) % 997
+    y = (y * 37 + 17) % 997
+    y = (y * 37 + 19) % 997
+    y = (y * 37 + 23) % 997
+    y = (y * 37 + 29) % 997
+    y = (y * 37 + 31) % 997
+    return y
+
+fn unused_mode(x: Int) -> Int:
+    return x * 1024
+
+@inline(never)
+pub fn rank(x: Int, enabled: Bool) -> Int:
+    if not enabled:
+        return unused_mode(x)
+    if x % 97 == 0:
+        return -1
+    return mix(x)

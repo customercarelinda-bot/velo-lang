@@ -1,0 +1,17 @@
+### Each returned closure owns a distinct mutable capture.
+fn replace(ref var slot: String, next: String) -> String:
+    let previous = slot
+    slot = next
+    return previous
+
+fn history(seed: String) -> fn(String) -> String:
+    var last = seed
+    return lambda (next: String) => replace(ref var last, next)
+
+fn main():
+    let left = history("a")
+    let right = history("b")
+    print(left("c"))
+    print(right("d"))
+    print(left("e"))
+    print(right("f"))

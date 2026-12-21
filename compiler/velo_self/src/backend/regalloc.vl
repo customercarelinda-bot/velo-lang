@@ -1,0 +1,60 @@
+include <backend/regalloc.vlh>
+
+# Machine SSA. Each value is the index of its defining instruction.
+# Mutable homes (including phi copies) precede the allocator's spill area.
+class XFunction:
+    pub params_x: Int
+    pub slots_x: Int
+    pub ops_x: Vec[Int]
+    pub lhs_x: Vec[Int]
+    pub rhs_x: Vec[Int]
+    pub imm_x: Vec[Int]
+    pub fix_x: Vec[Int]
+
+fn x_function(params: Int, slots: Int) -> XFunction:
+    return XFunction(params, slots, n_vec(), n_vec(), n_vec(), n_vec(), n_vec())
+
+fn x_here(f: XFunction) -> Int:
+    return f.ops_x.len()
+
+fn x_inst(f: XFunction, op: Int, a: Int, b: Int, imm: Int) -> Int:
+    let pc = x_here(f)
+    f.ops_x.push(op)
+    f.lhs_x.push(a)
+    f.rhs_x.push(b)
+    f.imm_x.push(imm)
+    return pc
+
+fn x_patch(f: XFunction, jump: Int, target: Int):
+    f.fix_x.push(jump)
+    f.fix_x.push(target)
+
+# Ordered interval starts are implicit in the instruction order. The first
+# 'registers' locations are preserved GPRs, the rest are reusable stack
+# homes. Endpoints touching at a use may share storage (two scratch GPRs).
+fn x_allocate(f: XFunction, registers: Int) -> Vec[Int]:
+    var ends = n_vec()
+    let loc = n_vec()
+    var free_at = n_vec()
+    for i in 0..registers:
+        free_at.push(0)
+    for i in 0..x_here(f):
+        ends.push(i)
+        let a = f.lhs_x[i]
+        let b = f.rhs_x[i]
+        if a >= 0:
+            ends[a] = i
+        if b >= 0:
+            ends[b] = i
+    for i in 0..x_here(f):
+        if ends[i] == i:
+            loc.push(-1)
+        else:
+            var slot = 0
+            while slot < free_at.len() and free_at[slot] > i:
+                slot = slot + 1
+            if slot == free_at.len():
+                free_at.push(0)
+            free_at[slot] = ends[i]
+            loc.push(slot)
+    return loc

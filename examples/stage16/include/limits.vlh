@@ -1,0 +1,5 @@
+const LIMIT: Int = 1024
+
+@inline
+fn bias(x: Int) -> Int:
+    return x + 7

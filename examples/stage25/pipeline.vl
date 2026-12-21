@@ -1,0 +1,25 @@
+include "arithmetic.vlh"
+
+comptime fn seed() -> Int:
+    return 3 * 7
+
+const START: Int = seed()
+
+fn identity[T](value: T) -> T:
+    return value
+
+@noarc
+fn choose(flag: Bool) -> Int:
+    region scratch:
+        let values = scratch.alloc([START, 0])
+        if flag and values[0] > 0:
+            return double(values[0])
+        return 0
+
+fn main():
+    let answer = identity(choose(true))
+    match answer:
+        case 42:
+            print(answer)
+        case _:
+            print(0)

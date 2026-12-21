@@ -1,0 +1,271 @@
+# 柚子弹弓 · YUZU SLING   拖动后释放。方向键微调，空格发射，R 重来。
+from std.game import Window, Vec2, Canvas, Camera2D, RenderTarget, Texture, Color, Align, Key, Mouse, input, time, best_score
+from std.game.audio import sfx
+from std.game.physics import PhysicsWorld, Body
+from std.math import sin, cos
+from std.os import env_or
+from std.test import assert
+import std.game.fx as fx
+
+const INK: Int = 0x173C48FF
+const RICE: Int = 0xFFFAE3FF
+const GOLD: Int = 0xFFBD2AFF
+const GRAVITY: Float = 1240.0
+
+@cfg(not(arch = "wasm32"))
+fn smoke() -> Bool:
+    return env_or("VELOPLAY_SHOWCASE_TEST", "") == "1"
+
+@cfg(arch = "wasm32")
+fn smoke() -> Bool:
+    return false
+
+# 把静态山景烘焙成一张纹理。
+fn valley(g: Canvas) -> Texture:
+    sky = RenderTarget.new(960, 540)
+    g.begin(sky)
+    var h = 0.0
+    while h < 350.0:
+        g.rect(0.0, h, 960.0, 5.0, Color.lerp(0x61D6DAFF, 0xFFF2BEFF, h / 350.0))
+        h = h + 5.0
+    g.circle(570.0, 167.0, 73.0, 0xFFF7C65A)
+    g.circle(570.0, 167.0, 56.0, RICE)
+    for x in [68.0, 294.0, 633.0, 882.0]:
+        y = 144.0 + 32.0 * sin(x)
+        g.ellipse(x, y, 42.0, 17.0, RICE)
+        g.ellipse(x + 28.0, y + 8.0, 46.0, 10.0, RICE)
+        g.round_rect(x - 66.0, y + 15.0, 138.0, 7.0, 4.0, RICE)
+    g.polygon([98.0,328.0, 330.0,244.0, 422.0,166.0, 465.0,166.0, 570.0,242.0, 794.0,328.0], 0x83B4C4FF)
+    g.polygon([171.0,325.0, 330.0,244.0, 422.0,166.0, 443.0,166.0, 404.0,224.0], 0xA4D1D5FF)
+    g.polygon([349.0,228.0, 422.0,166.0, 465.0,166.0, 545.0,224.0, 474.0,201.0, 451.0,239.0, 423.0,205.0, 386.0,232.0, 394.0,211.0], RICE)
+    for x in [70.0, 315.0, 650.0, 915.0]:
+        g.ellipse(x, 337.0, 196.0, 77.0 + 28.0 * sin(x), 0x59BBADFF)
+        g.ellipse(x - 105.0, 365.0, 175.0, 80.0 + 42.0 * cos(x), 0x32978DFF)
+    g.rect(0.0, 342.0, 960.0, 90.0, 0x78D8CDFF)
+    var x = 0.0
+    while x < 980.0:
+        g.round_rect(x, 377.0 + sin(x) * 30.0, 65.0, 3.0, 1.0, 0xDAFDE1AF)
+        g.circle(x, 432.0 + 24.0 * cos(x), 35.0, 0x2B7F71FF)
+        x = x + 23.0
+        g.ellipse(x, 424.0, 8.0, 18.0, 0x59B764FF, rotation: sin(x))
+        g.ellipse(x + 14.0, 423.0, 4.0, 11.0, 0xB8DB5FFF, rotation: 0.5)
+    for edge in [0.0, 960.0]:
+        g.line(edge, 442.0, edge, 190.0, 0x513F40FF, 42.0)
+        for a in [0.0,1.0,2.0,3.0,4.0,5.0]:
+            g.circle(edge + 66.0 * cos(a), 218.0 + 62.0 * sin(a), 48.0, 0xFA8081FF)
+            g.circle(edge + 66.0 * cos(a), 190.0 + 62.0 * sin(a), 45.0, 0xFFB5A0FF)
+            g.ellipse(edge + 66.0 * cos(a), 156.0 + 62.0 * sin(a), 22.0, 9.0, 0xFFDFC0FF)
+    for x in [55.0, 115.0, 290.0, 588.0, 877.0, 892.0, 918.0]:
+        g.circle(x, 414.0, 7.0, RICE)
+        g.circle(x, 414.0, 3.0, GOLD)
+    g.rect(0.0, 430.0, 960.0, 110.0, INK)
+    g.rect(0.0, 430.0, 960.0, 18.0, 0x3DA364FF)
+    g.rect(0.0, 430.0, 960.0, 8.0, 0xC7EE70FF)
+    g.ellipse(730.0, 431.0, 123.0, 6.0, 0x37654377)
+    g.ellipse(182.0, 431.0, 40.0, 5.0, 0x37654377)
+    g.end()
+    return sky.texture()
+
+fn yuzu(g: Canvas, x: Float, y: Float):
+    g.circle(x, y, 26.0, INK)
+    g.circle(x, y, 23.0, 0xF58027FF)
+    g.ellipse(x, y - 4.0, 22.0, 18.0, GOLD)
+    g.ellipse(x - 7.0, y - 14.0, 7.0, 3.0, RICE, rotation: -0.3)
+    g.ellipse(x + 4.0, y - 26.0, 12.0, 5.0, 0x16674BFF, rotation: -0.4)
+    for dx in [-6.0, 11.0]:
+        g.ellipse(x + dx, y, 3.0, 5.0, INK)
+        g.ellipse(x + dx, y + 8.0, 5.0, 3.0, 0xFF724FFF)
+    g.circle(x + 3.0, y + 5.0, 2.5, INK)
+
+fn velocity(x: Float, y: Float) -> Vec2:
+    return Vec2((183.0 - x) * 10.0, (302.0 - y) * 10.0)
+
+fn arc(g: Canvas, world: PhysicsWorld, px: Float, py: Float):
+    # 用发射速度与重力预览自由飞行轨迹。
+    v = velocity(px, py)
+    var t = 0.17
+    while t < 1.5:
+        x = px + v.x * t
+        y = py + v.y * t + 0.5 * GRAVITY * t * t
+        if y >= 406.0 or x > 891.0 or (x > 590.0 and world.raycast(Vec2(x, y), Vec2(1, 0), 26.0).hit):
+            break
+        g.circle(x, y, 5.0, INK)
+        g.circle(x, y, 3.5, RICE)
+        t = t + 0.047
+    g.line(210.0, 302.0, px, py, INK, 7.0)
+    g.line(153.0, 302.0, px, py, 0xC84A48FF, 6.0)
+    yuzu(g, px, py)
+
+# 受到高速冲击时，附近的木箱一起受力。传播半径约两格。
+fn blast(world: PhysicsWorld, boxes: Vec[Int], hit: Vec2, cam: Camera2D):
+    fx.burst(hit.x, hit.y, RICE)
+    cam.shake(10.0, 0.25)
+    sfx.explosion(volume: 0.24)
+    for id in boxes:
+        if id != 0:
+            block = Body(world.id, id)
+            p = block.position()
+            dx, dy = p.x - hit.x, p.y - hit.y
+            if dx * dx + dy * dy < 12000.0:
+                block.impulse(Vec2(dx, dy - 78.0))
+
+# 超过材料承受的位移时碎裂。支撑消失后，上层箱子会继续坠落。
+fn destroy(world: PhysicsWorld, mut boxes: Vec[Int], xs: Vec[Float], ys: Vec[Float]) -> Int:
+    var points = 0
+    for i in 0..10:
+        if boxes[i] == 0:
+            continue
+        box = Body(world.id, boxes[i])
+        p = box.position()
+        if abs(p.x - xs[i]) > 19.0 or p.y > ys[i] + 24.0:
+            box.remove()
+            boxes[i] = 0
+            points = points + 100
+            fx.burst(p.x, p.y, GOLD, count: 13)
+    return points
+
+fn targets(g: Canvas, world: PhysicsWorld, boxes: Vec[Int]):
+    for id in boxes:
+        if id != 0:
+            box = Body(world.id, id)
+            p = box.position()
+            r = box.rotation()
+            g.round_rect(p.x - 25.0, p.y - 25.0, 50.0, 50.0, 6.0, INK, rotation: r)
+            g.round_rect(p.x - 22.0, p.y - 22.0, 44.0, 44.0, 4.0, 0xC05641FF, rotation: r)
+            g.round_rect(p.x - 19.0, p.y - 19.0, 38.0, 38.0, 3.0, 0xF69258FF, stroke: 6.0, rotation: r)
+            g.rect(p.x - 21.0, p.y - 3.0, 42.0, 6.0, 0xF69258FF, rotation: r + 0.785)
+            g.rect(p.x - 21.0, p.y - 3.0, 42.0, 6.0, 0xFFCC7FFF, rotation: r - 0.785)
+            g.circle(p.x, p.y, 3.0, INK)
+
+fn hud(g: Canvas, shots: Int, score: Int, best: Int, over: Bool):
+    g.text("柚子弹弓", 30.0, 18.0, 33.0, INK)
+    g.text("Y U Z U   S L I N G", 32.0, 60.0, 14.0, INK)
+    g.round_rect(615.0, 24.0, 315.0, 54.0, 27.0, INK)
+    g.text(f"得分   {score}", 644.0, 37.0, 22.0, RICE)
+    g.text(f"最佳   {best}", 900.0, 37.0, 22.0, GOLD, align: Align.Right)
+    g.text(f"剩余   {shots} / 3", 32.0, 479.0, 20.0, GOLD)
+    g.text("向后拖动再松开     方向键微调     空格发射", 480.0, 479.0, 18.0, RICE, align: Align.Center)
+    g.round_rect(814.0, 468.0, 116.0, 44.0, 22.0, 0x2E5960FF)
+    g.text("R   重来", 872.0, 479.0, 18.0, RICE, align: Align.Center)
+    if over:
+        g.round_rect(287.0, 161.0, 386.0, 175.0, 25.0, INK)
+        var title = "再接再厉"
+        if score >= 1000:
+            title = "全部击破！"
+        g.text(title, 480.0, 188.0, 36.0, GOLD, align: Align.Center)
+        g.text(f"{score} 分  ·  点击或空格再来一局", 480.0, 260.0, 21.0, RICE, align: Align.Center)
+
+fn main():
+    test = smoke()
+    w = Window.open("YUZU SLING  /  柚子弹弓", width: 960, height: 540, fps: 60, resizable: false)
+    defer:
+        w.close()
+    g = w.canvas()
+    sky = valley(g)
+    cam = Camera2D.new(480.0, 270.0)
+    world = PhysicsWorld(gravity: Vec2(0, GRAVITY))
+    defer:
+        world.close()
+    world.static_box(480.0, 450.0, 1200.0, 40.0)
+    # 由底向顶，箱子错开半格，自然堆叠。
+    xs = [654.0,706.0,758.0,810.0, 680.0,732.0,784.0, 706.0,758.0, 732.0]
+    ys = [405.0,405.0,405.0,405.0, 355.0,355.0,355.0, 305.0,305.0, 255.0]
+    var boxes = [0] * 10
+    var fruit = Body(world.id, 0)
+    var px, py = 111.0, 352.0
+    var shots, score = 3, 0
+    var save = "yuzu"
+    if test:
+        save = "yuzu-test-39"
+    var best = best_score(save)
+    var flight = 0.0
+    var dragging = false
+    var frame = 0
+    petals = [53.0, 130.0, 180.0, 245.0, 311.0, 518.0, 595.0, 701.0, 864.0, 917.0]
+    while w.next_frame() and not input.pressed(Key.Escape):
+        mouse = input.mouse_pos()
+        click = input.mouse_pressed(Mouse.Left)
+        var over = score >= 1000 or (shots == 0 and flight == 0.0)
+        reset = click and mouse.x >= 812.0 and mouse.y > 450.0
+        if frame == 0 or reset or input.pressed(Key.R) or (over and (click or input.pressed(Key.Space))):
+            fx.clear()
+            for i in 0..10:
+                if boxes[i] != 0:
+                    Body(world.id, boxes[i]).remove()
+                boxes[i] = world.dynamic_box(xs[i], ys[i], 50.0, 50.0, friction: 0.22).id
+            if flight > 0.0:
+                fruit.remove()
+            shots, score, flight, dragging = 3, 0, 0.0, false
+            px, py = 111.0, 352.0
+            over = false
+            frame = 0
+        if not over and flight == 0.0 and frame > 0:
+            axis = input.arrows()
+            px = px - axis.x * time.dt() * 47.0
+            py = py - axis.y * time.dt() * 47.0
+            if click and mouse.x < 260.0 and mouse.y < 440.0:
+                dragging = true
+            if dragging:
+                px, py = mouse.x, mouse.y
+            px = max(74.0, min(147.0, px))
+            py = max(303.0, min(382.0, py))
+            if input.pressed(Key.Space) or (dragging and not input.mouse_down(Mouse.Left)) or (test and frame == 4):
+                dragging = false
+                shots = shots - 1
+                fruit = world.dynamic_circle(px, py, 25.0, restitution: 0.4)
+                fruit.set_velocity(velocity(px, py))
+                flight = 0.001
+                sfx.jump()
+        while w.fixed_step():
+            if flight == 0.0:
+                continue
+            speed = fruit.velocity().x
+            world.step(time.fixed_dt())
+            if speed - fruit.velocity().x > 220.0 and fruit.position().x > 540.0:
+                blast(world, boxes, fruit.position(), cam)
+            points = destroy(world, boxes, xs, ys)
+            if points > 0:
+                sfx.hit(volume: 0.18)
+                cam.shake(7.0, 0.18)
+                score = score + points
+                if score >= 1000:
+                    score = score + 100 * shots
+                    sfx.powerup()
+                best = best_score(save, score)
+            flight = flight + time.fixed_dt()
+            if test and flight > 0.28 and flight < 0.32:
+                assert(abs(fruit.position().y - (352.0 - 500.0 * flight + 620.0 * flight * flight)) < 6.0)
+            if flight > 2.2:
+                fruit.remove()
+                flight = 0.0
+        cam.apply()
+        g.sprite(sky, 0.0, 0.0)
+        # 花瓣随风掠过水面。
+        for x in petals:
+            a = x + time.elapsed()
+            g.ellipse(x + 32.0 * sin(a), 275.0 + 108.0 * cos(0.8 * a), 6.0, 3.0, 0xFFC2AFFF, rotation: a)
+        g.line(182.0, 430.0, 182.0, 350.0, INK, 21.0)
+        g.line(182.0, 365.0, 210.0, 298.0, INK, 19.0)
+        g.line(182.0, 365.0, 210.0, 298.0, 0xBF6949FF, 10.0)
+        g.line(182.0, 430.0, 182.0, 358.0, 0xC37649FF, 11.0)
+        g.circle(210.0, 298.0, 10.0, INK)
+        g.circle(210.0, 298.0, 6.0, GOLD)
+        if flight > 0.0:
+            pos = fruit.position()
+            fx.trail(pos.x, pos.y, GOLD)
+            yuzu(g, pos.x, pos.y)
+        elif not over:
+            arc(g, world, px, py)
+        g.line(182.0, 365.0, 153.0, 298.0, INK, 19.0)
+        g.line(182.0, 365.0, 153.0, 298.0, 0xE58B4EFF, 10.0)
+        g.circle(153.0, 298.0, 10.0, INK)
+        g.circle(153.0, 298.0, 6.0, GOLD)
+        targets(g, world, boxes)
+        fx.draw(g)
+        cam.reset()
+        hud(g, shots, score, best, over)
+        w.present()
+        frame = frame + 1
+        if test and frame > 8 and flight == 0.0:
+            assert(score > 0 and best >= score and world.count() < 11)
+            break

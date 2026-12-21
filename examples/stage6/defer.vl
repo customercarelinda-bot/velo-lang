@@ -1,0 +1,13 @@
+fn main():
+    var i = 0
+    loop:
+        i = i + 1
+        defer:
+            print(i)
+        if i == 1:
+            continue
+        defer:
+            print("inner")
+        if i == 3:
+            break
+    print("end")

@@ -1,0 +1,13 @@
+include <ast.vlh>
+include <sema.vlh>
+include <lexer.vlh>
+
+class IrGraph
+class IrValue
+class IrBlock
+fn ir_ints() -> Vec[Int]
+fn ir_push(g: IrGraph, b: Int, op: String, text: String, ty: String, data: Int, args: Vec[Int], site: Int) -> Int
+fn ir_escape(value: String) -> String
+fn lower(tokens: Lexed, nodes: Vec[Int], info: Semantic, root: Int) -> Vec[IrGraph]
+fn ir_dump(g: IrGraph)
+fn ir_verify(g: IrGraph) -> Bool

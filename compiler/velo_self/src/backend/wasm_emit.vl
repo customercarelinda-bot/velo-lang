@@ -1,0 +1,815 @@
+include <backend/wasm_emit.vlh>
+import std.str as wm_str
+from std.io import FastScanner
+
+### Writes one core Wasm module. Names, code indices and data offsets are
+### assigned in a stable order, with no host binaries or platform metadata.
+fn wm_name(mut b: Vec[Int], name: String):
+    wm_blob(b, wm_str.bytes(name))
+
+fn wm_float(ty: String) -> Bool:
+    return ty == "Float" or ty == "f64"
+
+### Construct the exact binary64 payload without native bit casts.
+fn wm_f64(mut b: Vec[Int], raw: String):
+    let scanner = FastScanner.from_string(wm_str.replace(raw, "_", ""))
+    var x = scanner.next_float()
+    var sign = 0
+    if x < 0.0:
+        sign = 128
+        x = -x
+    var e = 1023
+    if x == 0.0:
+        e = 0
+    else:
+        while x >= 2.0 and e < 2047:
+            x = x * 0.5
+            e = e + 1
+        while x < 1.0 and e > 1:
+            x = x * 2.0
+            e = e - 1
+        if x < 1.0:
+            e = 0
+        elif e == 2047:
+            x = 0.0
+        else:
+            x = x - 1.0
+    var bits = e
+    for _ in 0..52:
+        bits = bits * 2
+        x = x * 2.0
+        if x >= 1.0:
+            x = x - 1.0
+            bits = bits + 1
+    b.push(0x44)
+    for _ in 0..7:
+        b.push(bits % 256)
+        bits = bits / 256
+    b.push(bits + sign)
+
+fn wasm_emit(graphs: Vec[IrGraph]) -> Vec[Int]:
+    return wasm_emit_named(graphs, Vec[String].new())
+
+### Function and type indices have the same order, imports first. A quoted
+### '$' cannot occur in Velo source identifiers, so helper names are disjoint.
+class WmModule:
+    names: Vec[String]
+    params: Vec[Vec[Int]]
+    results: Vec[Int]
+    data: Vec[Int]
+    imports: Vec[String]
+    bodies: Vec[Vec[Int]]
+
+fn wm_register(m: WmModule, name: String, params: Vec[Int], result: Int):
+    m.names.push(name)
+    m.params.push(params)
+    m.results.push(result)
+
+fn wm_id(m: WmModule, name: String) -> Int:
+    for i in 0..m.names.len():
+        if m.names[i] == name:
+            return i
+    return -1
+
+fn wm_helper(m: WmModule, name: String, params: Vec[Int], result: Int, body: Vec[Int]):
+    wm_register(m, name, params, result)
+    m.bodies.push(body)
+
+fn wm_import(m: WmModule, name: String):
+    m.imports.push(name)
+    wm_register(m, name, [0x7f, 0x7f, 0x7f, 0x7f], 0x7f)
+
+fn wm_export(mut b: Vec[Int], name: String, kind: Int, index: Int):
+    wm_name(b, name)
+    wm_op(b, kind, index)
+
+fn wm_pack(m: WmModule, exports: Vec[Int], count: Int) -> Vec[Int]:
+    var b = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+    var types = ir_ints()
+    wm_u(types, m.names.len())
+    for i in 0..m.names.len():
+        types.push(0x60)
+        wm_blob(types, m.params[i])
+        if m.results[i] == 0:
+            types.push(0)
+        else:
+            types.push(1)
+            types.push(m.results[i])
+    wm_section(b, 1, types)
+    if m.imports.len() > 0:
+        var imports = ir_ints()
+        wm_u(imports, m.imports.len())
+        for i in 0..m.imports.len():
+            wm_name(imports, "wasi_snapshot_preview1")
+            wm_name(imports, m.imports[i])
+            wm_op(imports, 0, i)
+        wm_section(b, 2, imports)
+    var functions = ir_ints()
+    wm_u(functions, m.bodies.len())
+    for i in m.imports.len()..m.names.len():
+        wm_u(functions, i)
+    wm_section(b, 3, functions)
+    # iovec at 0, numeric scratch at 32..96, input at 256..4352.
+    let heap = ((4352 + m.data.len() + 7) / 8) * 8
+    var memory = [1, 0]
+    wm_u(memory, (heap + 65535) / 65536)
+    wm_section(b, 5, memory)
+    var globals = [1, 0x7f, 1]
+    wm_i32(globals, heap)
+    globals.push(0x0b)
+    wm_section(b, 6, globals)
+    var names = ir_ints()
+    wm_u(names, count + 1)
+    wm_export(names, "memory", 2, 0)
+    wm_put(names, exports)
+    wm_section(b, 7, names)
+    var code = ir_ints()
+    wm_u(code, m.bodies.len())
+    for fn_body in m.bodies:
+        wm_blob(code, fn_body)
+    wm_section(b, 10, code)
+    if m.data.len() > 0:
+        var data = [1, 0]
+        wm_i32(data, 4352)
+        data.push(0x0b)
+        wm_blob(data, m.data)
+        wm_section(b, 11, data)
+    return b
+
+fn wm_write_runtime(m: WmModule):
+    wm_helper(m, "$write", [0x7f, 0x7f], 0, wn_write(wm_id(m, "fd_write")))
+    wm_helper(m, "$number", [0x7e], 0, wn_number(wm_id(m, "$write")))
+
+fn wm_print_literal(mut b: Vec[Int], m: WmModule, bytes: Vec[Int]):
+    wm_i32(b, 4352 + m.data.len())
+    wm_i32(b, bytes.len())
+    wm_call(b, wm_id(m, "$write"))
+    for byte in bytes:
+        m.data.push(byte)
+
+fn wm_read_runtime(m: WmModule):
+    wm_helper(m, "$char", ir_ints(), 0x7f, wn_char(wm_id(m, "fd_read")))
+    wm_helper(m, "$read", ir_ints(), 0x7e, wn_read(wm_id(m, "$char")))
+
+fn wm_vectors(m: WmModule):
+    wm_helper(m, "$alloc", [0x7f], 0x7f, wn_alloc())
+    wm_helper(m, "$vec", [0x7f], 0x7f, wn_vec(wm_id(m, "$alloc")))
+    wm_helper(m, "$push", [0x7f, 0x7e], 0, wn_push(wm_id(m, "$alloc")))
+    wm_helper(m, "$at", [0x7f, 0x7e], 0x7f, wn_at())
+
+### Decimal output uses nine fractional places with trailing zeros removed.
+### Larger finite magnitudes are scaled first to avoid conversion overflow.
+fn wm_decimal(m: WmModule):
+    var b = [3, 2, 0x7f, 1, 0x7e, 1, 0x7c]
+    wm_get(b, 0)
+    wm_get(b, 0)
+    wm_put(b, [0x62, 0x04, 0x40])
+    wm_print_literal(b, m, wm_str.bytes("NaN"))
+    wm_put(b, [0x0f, 0x0b])
+    wm_get(b, 0)
+    wm_f64(b, "0.0")
+    wm_put(b, [0x63, 0x04, 0x40])
+    wm_print_literal(b, m, [45])
+    wm_get(b, 0)
+    wm_put(b, [0x99, 0x21, 0, 0x0b])
+    wm_get(b, 0)
+    wm_get(b, 0)
+    wm_put(b, [0xa1, 0x22, 4])
+    wm_get(b, 4)
+    wm_put(b, [0x62, 0x04, 0x40])
+    wm_print_literal(b, m, wm_str.bytes("inf"))
+    wm_put(b, [0x0f, 0x0b])
+    wm_get(b, 0)
+    wm_f64(b, "0.0")
+    wm_put(b, [0x62, 0x04, 0x40, 0x03, 0x40])
+    wm_get(b, 0)
+    wm_f64(b, "0.000000001")
+    wm_put(b, [0x63, 0x04, 0x40])
+    wm_get(b, 0)
+    wm_f64(b, "10.0")
+    wm_put(b, [0xa2, 0x21, 0, 0x20, 2, 0x41, 1, 0x6b, 0x21, 2, 0x0c, 1, 0x0b])
+    wm_get(b, 0)
+    wm_f64(b, "1000000000000000000.0")
+    wm_put(b, [0x66, 0x04, 0x40])
+    wm_get(b, 0)
+    wm_f64(b, "10.0")
+    wm_put(b, [0xa3, 0x21, 0, 0x20, 2, 0x41, 1, 0x6a, 0x21, 2, 0x0c, 1, 0x0b, 0x0b, 0x0b])
+    wm_get(b, 0)
+    wm_get(b, 0)
+    wm_put(b, [0x9c, 0xa1])
+    wm_f64(b, "1000000000.0")
+    wm_put(b, [0xa2, 0x9e, 0xb0, 0x22, 3])
+    wm_i64(b, 1000000000)
+    wm_put(b, [0x51, 0x04, 0x40])
+    wm_get(b, 0)
+    wm_f64(b, "1.0")
+    wm_put(b, [0xa0, 0x21, 0, 0x42, 0, 0x21, 3, 0x0b])
+    wm_get(b, 0)
+    b.push(0xb0)
+    wm_call(b, wm_id(m, "$number"))
+    wm_get(b, 3)
+    wm_put(b, [0x50, 0x45, 0x04, 0x40])
+    wm_print_literal(b, m, [46])
+    wm_i32(b, 96)
+    wm_set(b, 1)
+    wm_put(b, [0x03, 0x40, 0x20, 1, 0x41, 1, 0x6b, 0x22, 1])
+    wm_get(b, 3)
+    wm_put(b, [0x42, 10, 0x82, 0x42, 48, 0x7c, 0x3c, 0, 0])
+    wm_get(b, 3)
+    wm_put(b, [0x42, 10, 0x80, 0x21, 3])
+    wm_get(b, 1)
+    wm_i32(b, 87)
+    wm_put(b, [0x4b, 0x0d, 0, 0x0b])
+    wm_i32(b, 96)
+    wm_set(b, 1)
+    wm_put(b, [0x03, 0x40, 0x20, 1, 0x41, 1, 0x6b, 0x22, 1])
+    wm_put(b, [0x2d, 0, 0, 0x41, 48, 0x46, 0x0d, 0, 0x0b])
+    wm_i32(b, 87)
+    wm_get(b, 1)
+    wm_i32(b, 86)
+    b.push(0x6b)
+    wm_call(b, wm_id(m, "$write"))
+    wm_put(b, [0x0b, 0x20, 2, 0x04, 0x40])
+    wm_print_literal(b, m, [101])
+    wm_get(b, 2)
+    b.push(0xac)
+    wm_call(b, wm_id(m, "$number"))
+    wm_put(b, [0x0b, 0x0b])
+    wm_helper(m, "$decimal", [0x7c], 0, b)
+
+fn wm_fill(m: WmModule):
+    var b = [1, 1, 0x7f]
+    wm_get(b, 1)
+    wm_i64(b, 536870909)
+    wm_put(b, [0x56, 0x04, 0x40, 0x00, 0x0b])
+    wm_ptr(b, 1)
+    wm_call(b, wm_id(m, "$vec"))
+    wm_set(b, 2)
+    wm_put(b, [0x02, 0x40, 0x03, 0x40, 0x20, 1, 0x50, 0x0d, 1])
+    wm_get(b, 2)
+    wm_put(b, [0x28, 2, 8])
+    wm_get(b, 1)
+    wm_put(b, [0x42, 1, 0x7d, 0x22, 1, 0xa7, 0x41, 8, 0x6c, 0x6a])
+    wm_get(b, 0)
+    wm_put(b, [0x37, 3, 0, 0x0c, 0, 0x0b, 0x0b, 0x20, 2, 0xad, 0x0b])
+    wm_helper(m, "$fill", [0x7e, 0x7e], 0x7e, b)
+
+fn wm_ty(ty: String) -> Int:
+    if ty == "Unit":
+        return 0
+    if wm_float(ty):
+        return 0x7c
+    return 0x7e
+
+fn wm_signature(m: WmModule, g: IrGraph):
+    let params = ir_ints()
+    for x in g.code:
+        if x.op == "param":
+            params.push(wm_ty(x.ty))
+    var result = 0
+    for block in g.blocks:
+        if block.live and block.term == "return" and block.test != 0:
+            result = wm_ty(g.code[block.test].ty)
+    wm_register(m, g.name, params, result)
+
+fn wm_binop(op: String, fp: Bool, unsigned: Bool) -> Int:
+    if fp:
+        if op == "add":
+            return 0xa0
+        if op == "sub":
+            return 0xa1
+        if op == "mul":
+            return 0xa2
+        if op == "div":
+            return 0xa3
+        if op == "eq":
+            return 0x61
+        if op == "ne":
+            return 0x62
+        if op == "lt":
+            return 0x63
+        if op == "gt":
+            return 0x64
+        if op == "le":
+            return 0x65
+        if op == "ge":
+            return 0x66
+        return 0
+    var u = 0
+    if unsigned:
+        u = 1
+    if op == "add":
+        return 0x7c
+    if op == "sub":
+        return 0x7d
+    if op == "mul":
+        return 0x7e
+    if op == "div":
+        return 0x7f + u
+    if op == "rem":
+        return 0x81 + u
+    if op == "eq":
+        return 0x51
+    if op == "ne":
+        return 0x52
+    if op == "lt":
+        return 0x53 + u
+    if op == "gt":
+        return 0x55 + u
+    if op == "le":
+        return 0x57 + u
+    if op == "ge":
+        return 0x59 + u
+    if op == "&":
+        return 0x83
+    if op == "|":
+        return 0x84
+    if op == "^":
+        return 0x85
+    if op == "<<":
+        return 0x86
+    if op == ">>":
+        return 0x87 + u
+    return 0
+
+### All SSA slots carry i64 payloads. At function boundaries expose real
+### f64 types. Reinterpret between slots and operations without rounding.
+fn wm_arg(mut b: Vec[Int], g: IrGraph, base: Int, id: Int, ty: Int):
+    wm_get(b, base + id)
+    if ty == 0x7c:
+        if wm_float(g.code[id].ty):
+            b.push(0xbf)
+        else:
+            b.push(0xb9)
+
+fn wm_ptr(mut b: Vec[Int], index: Int):
+    wm_get(b, index)
+    b.push(0xa7)
+
+fn wm_scalar(ty: String) -> Bool:
+    return ty == "Int" or ty == "i64" or ty == "UInt" or ty == "u64" or ty == "Bool" or ty == "bool" or ty == "usize" or wm_float(ty)
+
+fn wm_print(mut b: Vec[Int], m: WmModule, g: IrGraph, base: Int, args: Vec[Int]) -> Bool:
+    for i in 0..args.len():
+        if i > 0:
+            wm_print_literal(b, m, [32])
+        let id = args[i]
+        let ty = g.code[id].ty
+        if ty == "String" or ty == "str":
+            wm_ptr(b, base + id)
+            wm_put(b, [0x41, 4, 0x6a])
+            wm_ptr(b, base + id)
+            wm_put(b, [0x28, 2, 0])
+            wm_call(b, wm_id(m, "$write"))
+        elif ty == "Bool" or ty == "bool":
+            wm_get(b, base + id)
+            wm_put(b, [0x50, 0x04, 0x40])
+            wm_print_literal(b, m, wm_str.bytes("false"))
+            b.push(0x05)
+            wm_print_literal(b, m, wm_str.bytes("true"))
+            b.push(0x0b)
+        elif wm_float(ty):
+            wm_arg(b, g, base, id, 0x7c)
+            wm_call(b, wm_id(m, "$decimal"))
+        elif wm_scalar(ty):
+            wm_get(b, base + id)
+            wm_call(b, wm_id(m, "$number"))
+        else:
+            return false
+    wm_print_literal(b, m, [10])
+    wm_i64(b, 0)
+    return true
+
+fn wm_scanner(name: String) -> Bool:
+    return name.ends_with(".next_i64") or name.ends_with(".next_int")
+
+fn wm_invoke(mut b: Vec[Int], m: WmModule, g: IrGraph, base: Int, x: IrValue) -> Bool:
+    let name = x.text
+    let args = x.args
+    let callee = wm_id(m, name)
+    if callee >= m.imports.len():
+        let params = m.params[callee]
+        if args.len() != params.len():
+            return false
+        for i in 0..args.len():
+            wm_arg(b, g, base, args[i], params[i])
+        wm_call(b, callee)
+        if m.results[callee] == 0x7c:
+            b.push(0xbd)
+        elif m.results[callee] == 0:
+            wm_i64(b, 0)
+    elif name == "print" or name == "println":
+        return wm_print(b, m, g, base, args)
+    elif name == "scanner" or name == "FastScanner.new":
+        wm_i64(b, 0)
+    # A standalone project without stdlib source has no typed receiver
+    # operand. Both forms read from the same WASI stdin stream.
+    elif wm_scanner(name) and args.len() <= 1:
+        wm_call(b, wm_id(m, "$read"))
+    elif name.ends_with(".alloc") and args.len() == 2 and g.code[args[0]].ty == "Region":
+        wm_get(b, base + args[1])
+    elif name.ends_with(".new") and x.ty.starts_with("Vec["):
+        wm_i32(b, 0)
+        wm_call(b, wm_id(m, "$vec"))
+        b.push(0xad)
+    elif name.ends_with(".len") and args.len() == 1 and g.code[args[0]].ty.starts_with("Vec["):
+        wm_ptr(b, base + args[0])
+        wm_put(b, [0x28, 2, 0, 0xad])
+    elif (name.ends_with(".push") or name == "push") and args.len() == 2 and g.code[args[0]].ty.starts_with("Vec["):
+        wm_ptr(b, base + args[0])
+        wm_get(b, base + args[1])
+        wm_call(b, wm_id(m, "$push"))
+        wm_i64(b, 0)
+    elif name == "Float" and args.len() == 1:
+        wm_arg(b, g, base, args[0], 0x7c)
+        b.push(0xbd)
+    elif name == "Int" and args.len() == 1:
+        wm_get(b, base + args[0])
+        if wm_float(g.code[args[0]].ty):
+            wm_put(b, [0xbf, 0xb0])
+    else:
+        return false
+    return true
+
+fn wm_iterator(mut b: Vec[Int], m: WmModule, g: IrGraph, base: Int, x: IrValue) -> Bool:
+    var source = x.args[0]
+    let slot = base + source
+    if x.op != "iter":
+        if g.code[source].op != "iter":
+            return false
+        source = g.code[source].args[0]
+    let seq = g.code[source]
+    let range_loop = seq.op == "range"
+    if not range_loop and not seq.ty.starts_with("Vec["):
+        return false
+    if x.op == "iter":
+        if range_loop:
+            wm_get(b, base + seq.args[0])
+        else:
+            wm_i64(b, 0)
+    elif x.op == "has_next":
+        wm_get(b, slot)
+        if range_loop:
+            wm_get(b, base + seq.args[1])
+            if seq.text == "..=":
+                b.push(0x57)
+            else:
+                b.push(0x53)
+        else:
+            wm_ptr(b, base + source)
+            wm_put(b, [0x28, 2, 0, 0xad, 0x53])
+        b.push(0xad)
+    else:
+        if range_loop:
+            wm_get(b, slot)
+        else:
+            wm_ptr(b, base + source)
+            wm_get(b, slot)
+            wm_call(b, wm_id(m, "$at"))
+            wm_put(b, [0x29, 3, 0])
+        wm_get(b, slot)
+        wm_i64(b, 1)
+        b.push(0x7c)
+        wm_set(b, slot)
+    return true
+
+fn wm_string(m: WmModule, raw: String) -> Int:
+    let tokens = lex(raw)
+    let bytes = wm_str.bytes(tokens.values[0])
+    let address = 4352 + m.data.len()
+    var length = bytes.len()
+    for _ in 0..4:
+        m.data.push(length % 256)
+        length = length / 256
+    for byte in bytes:
+        m.data.push(byte)
+    return address
+
+fn wm_instruction(mut b: Vec[Int], m: WmModule, g: IrGraph, base: Int, id: Int) -> Bool:
+    let x = g.code[id]
+    let op = x.op
+    let args = x.args
+    if op == "param" or op == "phi" or op == "release" or op == "retain":
+        return true
+    if op == "const":
+        wm_i64(b, x.immediate)
+    elif op == "literal" and wm_float(x.ty):
+        wm_f64(b, x.text)
+        b.push(0xbd)
+    elif op == "literal" and (x.ty == "String" or x.ty == "str"):
+        wm_i64(b, wm_string(m, x.text))
+    elif op == "call":
+        if not wm_invoke(b, m, g, base, x):
+            return false
+    elif op == "neg":
+        if wm_float(x.ty):
+            wm_arg(b, g, base, args[0], 0x7c)
+            wm_put(b, [0x9a, 0xbd])
+        else:
+            wm_i64(b, 0)
+            wm_get(b, base + args[0])
+            b.push(0x7d)
+    elif op == "unary":
+        wm_get(b, base + args[0])
+        if x.text == "not" or x.text == "!":
+            wm_put(b, [0x50, 0xad])
+        elif x.text == "~":
+            wm_i64(b, -1)
+            b.push(0x85)
+        elif x.text != "+" and x.text != "move" and x.text != "ref":
+            return false
+    elif op == "pattern":
+        if x.text == "_":
+            wm_i64(b, 1)
+        elif wm_scalar(g.code[args[0]].ty) and not wm_float(g.code[args[0]].ty):
+            wm_get(b, base + args[0])
+            if x.text == "true":
+                wm_i64(b, 1)
+            elif x.text == "false":
+                wm_i64(b, 0)
+            else:
+                let pat = lex(x.text)
+                if pat.kinds[0] != 2:
+                    return false
+                wm_i64(b, s_decimal(x.text))
+            wm_put(b, [0x51, 0xad])
+        else:
+            return false
+    elif op == "region.enter":
+        wm_put(b, [0x23, 0, 0xad])
+    elif op == "region.leave":
+        wm_ptr(b, base + args[0])
+        wm_put(b, [0x24, 0])
+        return true
+    elif op == "vec" or op == "tuple":
+        wm_i32(b, args.len())
+        wm_call(b, wm_id(m, "$vec"))
+        b.push(0xad)
+        wm_set(b, base + id)
+        for i in 0..args.len():
+            wm_ptr(b, base + id)
+            wm_get(b, base + args[i])
+            wm_put(b, [0x37, 3])
+            wm_u(b, 16 + i * 8)
+        return true
+    elif op == "mul" and x.ty.starts_with("Vec["):
+        let init = g.code[args[0]]
+        if init.op != "vec" or init.args.len() != 1:
+            return false
+        wm_get(b, base + init.args[0])
+        wm_get(b, base + args[1])
+        wm_call(b, wm_id(m, "$fill"))
+    elif op == "index" or op == "store.index" or op == "extract":
+        let source = g.code[args[0]]
+        if source.op == "global" and source.text == "Vec" and op == "index":
+            # The parser represents Vec[T].new as a type-level subscript.
+            return true
+        if not source.ty.starts_with("Vec[") and (op != "extract" or not source.ty.starts_with("(")):
+            return false
+        wm_ptr(b, base + args[0])
+        wm_get(b, base + args[1])
+        wm_call(b, wm_id(m, "$at"))
+        if op == "index" or op == "extract":
+            wm_put(b, [0x29, 3, 0])
+        else:
+            wm_get(b, base + args[2])
+            wm_put(b, [0x37, 3, 0])
+            return true
+    elif op == "global" and (x.text == "Vec" or wm_scalar(x.text) or x.text == "String" or x.text == "FastScanner"):
+        return true
+    elif op == "range":
+        # Bounds are read directly by the iterator instructions below.
+        return true
+    elif op == "iter" or op == "has_next" or op == "next":
+        if not wm_iterator(b, m, g, base, x):
+            return false
+    elif args.len() == 2:
+        let left = g.code[args[0]].ty
+        let right = g.code[args[1]].ty
+        if not wm_scalar(left) or not wm_scalar(right):
+            return false
+        let fp = wm_float(left) or wm_float(right)
+        let opcode = wm_binop(op, fp, left == "UInt" or left == "u64" or left == "usize")
+        if opcode == 0:
+            return false
+        var ty = 0x7e
+        if fp:
+            ty = 0x7c
+        wm_arg(b, g, base, args[0], ty)
+        wm_arg(b, g, base, args[1], ty)
+        b.push(opcode)
+        if opcode <= 0x66:
+            b.push(0xad)
+        elif fp:
+            b.push(0xbd)
+    else:
+        return false
+    wm_set(b, base + id)
+    return true
+
+### A parallel copy lives on the operand stack until every source has
+### been read. This preserves phi cycles such as (a, b) = (b, a).
+fn wm_edge(mut b: Vec[Int], g: IrGraph, base: Int, pred: Int, dest: Int) -> Bool:
+    if dest < 0 or dest >= g.blocks.len() or not g.blocks[dest].live:
+        return false
+    let slots = ir_ints()
+    for id in g.blocks[dest].body:
+        let x = g.code[id]
+        if x.live and x.op == "phi":
+            var found = false
+            for i in 0..x.incoming.len():
+                if x.incoming[i] == pred:
+                    wm_get(b, base + x.args[i])
+                    slots.push(base + id)
+                    found = true
+                    break
+            if not found:
+                return false
+    var n = slots.len()
+    while n > 0:
+        n = n - 1
+        wm_set(b, slots[n])
+    wm_i32(b, dest)
+    wm_set(b, base)
+    return true
+
+### A br_table into nested blocks admits arbitrary CFGs without duplicating
+### loop bodies. Local base holds the destination block for the next trip.
+fn wm_function(m: WmModule, g: IrGraph) -> Vec[Int]:
+    let fn_index = wm_id(m, g.name)
+    let base = m.params[fn_index].len()
+    let result = m.results[fn_index]
+    var b = [2, 1, 0x7f]
+    wm_u(b, g.code.len() - 1)
+    b.push(0x7e)
+    var p = 0
+    for id in 1..g.code.len():
+        let arg = g.code[id]
+        if arg.op == "param":
+            wm_get(b, p)
+            if wm_float(arg.ty):
+                b.push(0xbd)
+            wm_set(b, base + id)
+            p = p + 1
+    let count = g.blocks.len()
+    wm_put(b, [0x03, 0x40])
+    for _ in 0..count:
+        wm_put(b, [0x02, 0x40])
+    wm_get(b, base)
+    wm_op(b, 0x0e, count)
+    for i in 0..count:
+        wm_u(b, i)
+    wm_u(b, count)
+    for i in 0..count:
+        b.push(0x0b)
+        let block = g.blocks[i]
+        if not block.live:
+            b.push(0)
+            continue
+        for id in block.body:
+            let x = g.code[id]
+            if x.live and not wm_instruction(b, m, g, base, id):
+                print(f"wasm: {g.name} bb{i} %{id}: unsupported {x.op} {x.text} ({x.ty}) at token {x.site}")
+                return ir_ints()
+        if block.term == "jump":
+            if not wm_edge(b, g, base, i, block.yes):
+                print(f"wasm: invalid edge in {g.name} bb{i}")
+                return ir_ints()
+            wm_op(b, 0x0c, count - i - 1)
+        elif block.term == "branch":
+            wm_get(b, base + block.test)
+            wm_put(b, [0x50, 0x04, 0x40])
+            if not wm_edge(b, g, base, i, block.no):
+                print(f"wasm: invalid false edge in {g.name} bb{i}")
+                return ir_ints()
+            b.push(0x05)
+            if not wm_edge(b, g, base, i, block.yes):
+                print(f"wasm: invalid true edge in {g.name} bb{i}")
+                return ir_ints()
+            b.push(0x0b)
+            wm_op(b, 0x0c, count - i - 1)
+        elif block.term == "return":
+            if result != 0:
+                if block.test == 0:
+                    print(f"wasm: missing result in {g.name} bb{i}")
+                    return ir_ints()
+                wm_arg(b, g, base, block.test, result)
+            b.push(0x0f)
+        elif block.term == "unreachable":
+            b.push(0)
+        else:
+            print(f"wasm: unsupported terminator {block.term} in {g.name} bb{i}")
+            return ir_ints()
+    wm_put(b, [0x0b, 0x00, 0x0b])
+    return b
+
+fn wm_before(a: String, b: String) -> Bool:
+    let x = wm_str.bytes(a)
+    let y = wm_str.bytes(b)
+    for i in 0..x.len():
+        if i == y.len():
+            return false
+        if x[i] != y[i]:
+            return x[i] < y[i]
+    return x.len() < y.len()
+
+fn wm_sorted(graphs: Vec[IrGraph]) -> Vec[IrGraph]:
+    var out: Vec[IrGraph] = Vec.new()
+    for g in graphs:
+        var i = out.len()
+        out.push(g)
+        while i > 0 and wm_before(g.name, out[i - 1].name):
+            out[i] = out[i - 1]
+            i = i - 1
+        out[i] = g
+    return out
+
+fn wm_public_name(g: IrGraph, words: Vec[String]) -> String:
+    var i = g.position - 2
+    if i >= words.len():
+        return g.name
+    while i >= 4:
+        if words[i] == ")" and words[i - 2] == "(" and words[i - 3] == "export" and words[i - 4] == "@":
+            let label = lex(words[i - 1])
+            return label.values[0]
+        if words[i] == "fn" or words[i] == ":":
+            break
+        i = i - 1
+    return g.name
+
+fn wasm_emit_named(graphs: Vec[IrGraph], words: Vec[String]) -> Vec[Int]:
+    if graphs.len() == 0:
+        print("wasm: no functions to emit")
+        return ir_ints()
+    let params: Vec[Vec[Int]] = Vec.new()
+    let bodies: Vec[Vec[Int]] = Vec.new()
+    let m = WmModule(Vec[String].new(), params, ir_ints(), ir_ints(), Vec[String].new(), bodies)
+    let ordered = wm_sorted(graphs)
+    var writes = false
+    var reads = false
+    var decimals = false
+    var vectors = false
+    var fills = false
+    for g in ordered:
+        for x in g.code:
+            if not x.live:
+                continue
+            if x.op == "call" and (x.text == "println" or x.text == "print"):
+                writes = true
+                for arg in x.args:
+                    if wm_float(g.code[arg].ty):
+                        decimals = true
+            if x.op == "call" and wm_scanner(x.text):
+                reads = true
+            if x.op == "vec" or x.op == "tuple" or x.op == "extract" or x.ty.starts_with("Vec["):
+                vectors = true
+                if x.op == "mul":
+                    fills = true
+    if writes:
+        wm_import(m, "fd_write")
+    if reads:
+        wm_import(m, "fd_read")
+    if writes:
+        wm_write_runtime(m)
+    if decimals:
+        wm_decimal(m)
+    if reads:
+        wm_read_runtime(m)
+    if vectors:
+        wm_vectors(m)
+    if fills:
+        wm_fill(m)
+    var exports = ir_ints()
+    let names: Vec[String] = ["memory", "_start"]
+    for g in ordered:
+        let label = wm_public_name(g, words)
+        for other in names:
+            if other == label:
+                print(f"wasm: duplicate export {label}")
+                return ir_ints()
+        if wm_id(m, g.name) >= 0:
+            print(f"wasm: duplicate function {g.name}")
+            return ir_ints()
+        names.push(label)
+        wm_export(exports, label, 0, m.names.len())
+        wm_signature(m, g)
+    for g in ordered:
+        let body = wm_function(m, g)
+        if body.len() == 0:
+            return ir_ints()
+        m.bodies.push(body)
+    let entry = wm_id(m, "main")
+    var count = ordered.len()
+    if entry >= 0:
+        if m.params[entry].len() != 0:
+            print("wasm: main must not take parameters")
+            return ir_ints()
+        var start = [0]
+        wm_call(start, entry)
+        if m.results[entry] != 0:
+            start.push(0x1a)
+        start.push(0x0b)
+        wm_export(exports, "_start", 0, m.names.len())
+        wm_helper(m, "$start", ir_ints(), 0, start)
+        count = count + 1
+    return wm_pack(m, exports, count)

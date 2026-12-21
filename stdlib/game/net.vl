@@ -1,0 +1,175 @@
+### Encode a typed snapshot or command. The compiler generates the codec.
+@extern("velo_game_net_encode")
+pub fn encode[T](message: T) -> String
+
+### Validate a message before constructing the requested type.
+@extern("velo_game_net_decode")
+pub fn decode[T](data: String) -> Result[T, String]
+
+### A packet belongs to the room at receipt. On clients, peer 0 is the server.
+pub struct Packet:
+    pub ok: Bool
+    pub data: String
+    pub peer: Int
+    pub room: String
+    pub udp: Bool
+
+impl Packet:
+    ### Read this packet as a concrete message. Rejects missing or mismatched packets.
+    pub fn read[T](ref self) -> Result[T, String]:
+        if not self.ok:
+            return Err("no packet")
+        return decode[T](self.data)
+
+@extern("velo_game_net_listen")
+fn listen_raw(host: String, port: Int, timeout_ms: Int) -> Int
+@extern("velo_game_net_connect")
+fn connect_raw(host: String, port: Int, room: String, timeout_ms: Int) -> Int
+@extern("velo_game_net_error")
+pub fn last_error() -> String
+@extern("velo_game_net_port")
+fn bound_port(id: Int) -> Int
+@extern("velo_game_net_valid")
+fn is_valid(id: Int) -> Bool
+@extern("velo_game_net_close")
+fn close_raw(id: Int)
+@extern("velo_game_net_poll")
+fn poll_raw(id: Int) -> Int
+@extern("velo_game_net_recv")
+fn receive_raw(id: Int) -> Bool
+@extern("velo_game_net_data")
+fn packet_data(id: Int) -> String
+@extern("velo_game_net_peer")
+fn packet_peer(id: Int) -> Int
+@extern("velo_game_net_room")
+fn packet_room(id: Int) -> String
+@extern("velo_game_net_udp")
+fn packet_udp(id: Int) -> Bool
+@extern("velo_game_net_send")
+fn send_raw(id: Int, peer: Int, data: String, udp: Bool) -> Bool
+@extern("velo_game_net_broadcast")
+fn room_send(id: Int, data: String, room: String, udp: Bool) -> Bool
+@extern("velo_game_net_disconnected")
+fn take_lost(id: Int) -> Int
+@extern("velo_game_net_peers")
+fn room_count(id: Int, room: String) -> Int
+@extern("velo_game_net_connected")
+fn ready(id: Int) -> Bool
+@extern("velo_game_net_udp_ready")
+fn datagrams(id: Int) -> Bool
+@extern("velo_game_net_ping_ms")
+fn latency(id: Int) -> Int
+@extern("velo_game_net_peer_id")
+fn assigned_peer(id: Int) -> Int
+@extern("velo_game_net_join")
+fn join_room(id: Int, room: String) -> Bool
+@extern("velo_game_net_current_room")
+fn current_room(id: Int) -> String
+
+fn receive(id: Int) -> Packet:
+    if receive_raw(id):
+        return Packet(true, packet_data(id), packet_peer(id), packet_room(id), packet_udp(id))
+    return Packet(false, "", 0, "", false)
+
+### Interpolate one state component. Values of t outside 0..1 clamp to the endpoints.
+pub fn lerp_state(a: Float, b: Float, t: Float) -> Float:
+    if t <= 0.0:
+        return a
+    if t >= 1.0:
+        return b
+    return a * (1.0 - t) + b * t
+
+### Thread-local server. Call poll once per frame even when simulation is paused.
+pub struct NetServer:
+    id: Int
+
+impl NetServer:
+    ### Disabled listener for clients sharing a host/client game loop.
+    pub fn offline() -> Self:
+        return NetServer(0)
+
+    ### Listen on both TCP and UDP. Port 0 chooses an available pair.
+    pub fn listen(host: String = "127.0.0.1", port: Int = 0, timeout_ms: Int = 10000) -> Self:
+        return NetServer(listen_raw(host, port, timeout_ms))
+
+    pub fn port(ref self) -> Int:
+        return bound_port(self.id)
+
+    ### After an unsuccessful listen, last_error returns the socket error.
+    pub fn valid(ref self) -> Bool:
+        return is_valid(self.id)
+
+    ### Accept players, process heartbeats and return the inbox length.
+    pub fn poll(ref self) -> Int:
+        return poll_raw(self.id)
+
+    pub fn peers(ref self, room: String = "lobby") -> Int:
+        return room_count(self.id, room)
+
+    ### Return one departed peer ID or zero if there are no pending departures.
+    pub fn disconnected(ref self) -> Int:
+        return take_lost(self.id)
+
+    pub fn recv(ref self) -> Packet:
+        return receive(self.id)
+
+    pub fn send[T](ref self, peer: Int, message: T, udp: Bool = false) -> Bool:
+        return send_raw(self.id, peer, encode(message), udp)
+
+    ### Returns true if every player in a non-empty room accepted the send.
+    pub fn broadcast[T](ref self, message: T, room: String = "lobby", udp: Bool = false) -> Bool:
+        return room_send(self.id, encode(message), room, udp)
+
+    ### Forward already encoded data. Validate packets from untrusted clients first.
+    pub fn broadcast_raw(ref self, data: String, room: String = "lobby", udp: Bool = false) -> Bool:
+        return room_send(self.id, data, room, udp)
+
+    pub fn close(ref self):
+        close_raw(self.id)
+
+### A game connection. TCP carries commands. UDP carries replaceable snapshots.
+pub struct NetClient:
+    id: Int
+
+impl NetClient:
+    ### Initial TCP connect can block briefly. Afterwards use poll for both channels.
+    pub fn connect(host: String, port: Int, room: String = "lobby", timeout_ms: Int = 10000) -> Self:
+        return NetClient(connect_raw(host, port, room, timeout_ms))
+
+    ### False on a connection failure or timeout. A pending handshake is valid.
+    pub fn valid(ref self) -> Bool:
+        return is_valid(self.id)
+
+    pub fn poll(ref self) -> Int:
+        return poll_raw(self.id)
+
+    pub fn connected(ref self) -> Bool:
+        return ready(self.id)
+
+    pub fn udp_ready(ref self) -> Bool:
+        return datagrams(self.id)
+
+    pub fn peer_id(ref self) -> Int:
+        return assigned_peer(self.id)
+
+    ### Last measured TCP round trip in milliseconds, or -1 before the first response.
+    pub fn ping_ms(ref self) -> Int:
+        return latency(self.id)
+
+    ### Change rooms on this connection. UDP re-registers after the server replies.
+    pub fn join(ref self, room: String) -> Bool:
+        return join_room(self.id, room)
+
+    pub fn room(ref self) -> String:
+        return current_room(self.id)
+
+    ### The serialized payload limit is 1 MiB on TCP and 1152 bytes on UDP.
+    pub fn send[T](ref self, message: T, udp: Bool = false) -> Bool:
+        return send_raw(self.id, 0, encode(message), udp)
+
+    ### Returns a packet with ok = false when the inbox is empty.
+    pub fn recv(ref self) -> Packet:
+        return receive(self.id)
+
+    pub fn close(ref self):
+        close_raw(self.id)

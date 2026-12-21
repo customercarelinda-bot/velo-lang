@@ -1,0 +1,18 @@
+fn main():
+    try:
+        let folder = std.fs.make_temp_dir()?
+        let path = std.fs.join(folder, "配置.txt")
+        write_text(path, "星港")?
+        let content = read_text(path)?
+        let files = glob(std.fs.join(folder, "*.txt"))
+        sleep_ms(1)
+        let x = rand_int(2, 6)
+        let y = rand_float()
+        if content == "星港" and files.len() == 1 and files[0] == path:
+            if x >= 2 and x <= 6 and y >= 0.0 and y < 1.0:
+                if clamp(100, 0, 12) == 12 and clamp(-1.0, 0.0, 1.0) == 0.0:
+                    println(lerp(5.0, 15.0, 0.5))
+        std.fs.remove_file(path)?
+        std.fs.remove_dir(folder)?
+    catch message:
+        println(message)

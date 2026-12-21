@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Velo Profiler · 火焰图</title>
+<style>
+:root{font:14px/1.5 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;color:#142336;background:#f4f7fa;--blue:#1464da;--line:#dce4ec;--muted:#55667a;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}body,h1,h2,p,dl,dd{margin:0}button,input{font:inherit;color:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+header{background:#112339;color:#f7fcff}header>div,main{max-width:1232px;margin:auto;padding:0 32px}header>div,.caption,.tools,.navigator,.inspection,.ranking,.top{display:flex;align-items:center;gap:12px}header>div{height:62px}header strong{font-size:19px;letter-spacing:-.45px}header span{color:#afc4dc;margin-left:5px}header small{margin-left:auto;color:#c0d1e1;font:12px var(--mono);letter-spacing:.08em}
+main{padding-bottom:48px}.caption{margin:26px 0 18px;flex-wrap:wrap}h1{font-size:26px;letter-spacing:-.6px;overflow-wrap:anywhere}.tag{background:#deebff;color:#174d9e;font-size:12px;border-radius:5px;padding:3px 10px}.tag[data-mode=instrument]{background:#ece5fc;color:#583396}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:white;border-radius:12px;padding:17px 0}.metrics>div{padding:0 24px}.metrics>div+div{border-left:1px solid var(--line)}dt{font-size:12px;letter-spacing:.02em;color:var(--muted)}dd{font:600 23px/1.4 var(--mono);margin-top:5px;letter-spacing:-.6px}.note{color:var(--muted);font-size:13px;margin:12px 0}.notice{background:#fff1d2;color:#754513;padding:9px 14px;border-radius:6px;font-size:13px}
+section{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:20px;box-shadow:0 2px 5px #18304a04}.tools,.ranking{padding:17px 22px;flex-wrap:wrap}.tools h2,.ranking h2{margin-right:auto}h2{font-size:16px;letter-spacing:.02em}.tools button{background:#fff;border:1px solid #cdd7e1;border-radius:7px;padding:7px 12px;font-size:13px}.tools button:not(:disabled):hover{color:var(--blue);border-color:var(--blue);background:#f3f8ff}
+.search{display:flex;gap:7px;background:#f7f9fc;align-items:center;border:1px solid #d6dfe8;border-radius:7px;padding:7px 10px;color:#65768c}.search:focus-within{border-color:var(--blue);box-shadow:0 0 0 2px #1367e422}input[type=search]{background:none;border:none;outline:none;min-width:0;width:210px;padding:0;color:#152f52;font-size:13px}
+.navigator{justify-content:space-between;font-size:12px;padding:8px 22px;border-block:1px solid var(--line);background:#f7f9fc;color:var(--muted)}#path{display:flex;align-items:center;gap:7px;overflow-x:auto;white-space:nowrap;min-width:0;scrollbar-width:thin}#path button,.jump{color:var(--blue);font-size:13px;padding:0;border:none;background:none;text-align:left;text-decoration:none}#path button:last-child{color:#142336;font-weight:600}#path button:hover,.jump:hover{text-decoration:underline}#matches{flex:none;text-align:right;white-space:nowrap}
+#viewport{padding:0 2px;max-height:460px;overflow:auto;scrollbar-width:thin;margin:12px 16px;overscroll-behavior:contain}#flamegraph{display:block;overflow:visible}.frame{cursor:zoom-in;outline:none}.frame text{font:13px var(--mono);fill:#382302;pointer-events:none}.frame.dim{opacity:.29}.frame.match rect{fill:#66e4cb}.frame.inspect rect,.frame:focus-visible rect{stroke:#142b49;stroke-width:2}.frame.inspect{opacity:1}.frame.inspect text{font-weight:700}
+.inspection{background:#f8fafc;border-top:1px solid var(--line);padding:16px 22px;gap:24px}.inspection strong{font:600 14px var(--mono);overflow-wrap:anywhere}.inspection small{font-size:12px;display:block;color:var(--muted);margin-bottom:4px}.identity{min-width:0;flex:1}.identity strong{display:block;margin-bottom:4px;font-size:16px}.identity small{overflow-wrap:anywhere;margin-bottom:0}.measure{min-width:12%}.measure strong{white-space:nowrap}.measure span{font-size:12px;margin-left:6px;color:var(--muted)}.ranking{padding-bottom:10px}.ranking span,.empty{font-size:12px;color:var(--muted)}.empty{text-align:center;padding:18px}
+.table{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}th,td{padding:10px 22px;text-align:right}th{font-size:12px;color:var(--muted);font-weight:500}td{font:13px var(--mono);border-top:1px solid #edf1f5}th:first-child,td:first-child{text-align:left;width:46%;max-width:320px}.jump{width:100%;font:600 13px var(--mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}td small{display:block;color:var(--muted);font:12px var(--mono);overflow:hidden;text-overflow:ellipsis}.bar{position:relative;display:inline-block;width:112px;height:8px;border-radius:3px;background:#e9eef5;overflow:hidden;margin-right:12px}.bar i{display:block;background:#ff9250;height:100%}tr:hover td{background:#f6faff}
+footer{color:var(--muted);font-size:12px;line-height:1.9;margin-top:15px}code,kbd{font-family:var(--mono)}[hidden]{display:none!important}
+@media(max-width:850px){header>div,main{padding-inline:16px}.metrics>div{padding:0 16px}dd{font-size:20px}.inspection{gap:15px;flex-wrap:wrap}.identity{flex-basis:100%}.measure{flex:auto}.ranking,.tools{gap:8px;padding:14px}.bar{display:none}td,th{padding-inline:14px}th:first-child,td:first-child{max-width:210px}.navigator{padding-inline:14px}}
+@media(max-width:640px){.metrics{grid-template-columns:repeat(2,1fr);row-gap:14px}.metrics>div:nth-child(3){border:0}.caption h1{font-size:22px}.tools h2{flex-basis:100%}.search{flex:1;min-width:110px}input[type=search]{width:100%}.tools button{padding:7px}.inspection{padding:14px}.navigator{display:block}#matches{display:block;text-align:left;margin-top:5px}.identity small{font-size:11px}.measure strong{font-size:13px}.measure span{display:block;margin:0}#viewport{margin:8px}header small{font-size:10px}.note{font-size:12px}}
+</style>
+</head>
+<body>
+<header><div>
+<svg width="32" height="34" viewBox="0 0 32 34" aria-hidden="true"><path fill="#1676dd" d="M16 0 31 8v17l-15 9L1 25V8z"/><path fill="#68e4fc" d="M4 10h7l5 11-1 7z"/><path fill="#ffc857" d="m27 6-6 2-6 14v6z"/></svg>
+<strong>Velo <span>Profiler</span></strong><small>FLAME GRAPH</small>
+</div></header>
+<main>
+<div class="caption"><h1 title="benchmarks/v4_arena/sieve.vl">sieve.vl</h1><span class="tag" data-mode="instrument">函数插桩 · instrument</span></div>
+    <dl class="metrics">
+      <div><dt>程序耗时</dt><dd>6.505 s</dd></div>
+      <div><dt>线程累计时间</dt><dd>6.505 s</dd></div>
+      <div><dt id="count-label">函数调用</dt><dd>40560896</dd></div>
+      <div><dt>活跃线程</dt><dd>1</dd></div>
+    </dl>
+    <p class="note">每次进入与退出均读取单调时钟。耗时包含插桩开销。 图中宽度表示累计耗时，百分比以所有线程的累计时间为基准。</p>
+
+<section aria-label="火焰图">
+<div class="tools">
+<h2>调用火焰图</h2>
+<label class="search"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.5"/><path d="m13.5 13.5 5 5"/></svg>
+<input id="search" type="search" placeholder="搜索函数名    /" aria-label="搜索函数名" autocomplete="off" spellcheck="false"></label>
+<button id="up" disabled>上一级</button>
+<button id="reset" disabled>全图</button>
+</div>
+<div class="navigator"><nav id="path" aria-label="当前调用路径">全部线程</nav><span id="matches" role="status">点击栈帧放大 · 悬停查看耗时</span></div>
+<div id="viewport">
+<svg id="flamegraph" role="group" aria-label="调用栈火焰图" viewBox="0 0 1120 106" data-total="6504602100" data-step="34" width="100%" height="106">
+<g class="frame" role="button" tabindex="0" aria-label="main · benchmarks/v4_arena/sieve.vl:35:1 · 累计 6.505 s (100.00%) · 自身 6.00 µs (0.00%) · 函数调用 1" data-id="0" data-parent="-1" data-name="main" data-source="benchmarks/v4_arena/sieve.vl:35:1" data-thread="1 · main" data-start="0" data-depth="0" data-self="6000" data-total="6504602100" data-count="1" transform="translate(0.000 70)">
+<title>main · benchmarks/v4_arena/sieve.vl:35:1 · 累计 6.505 s (100.00%) · 自身 6.00 µs (0.00%) · 函数调用 1</title><rect width="1119.000" height="32" rx="4" fill="hsl(10,96%,68%)"/><text x="9" y="20">main</text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.prelude.input_int · stdlib/prelude.vl:7:5 · 累计 61.90 µs (0.00%) · 自身 61.90 µs (0.00%) · 函数调用 1" data-id="1" data-parent="0" data-name="std.prelude.input_int" data-source="stdlib/prelude.vl:7:5" data-thread="1 · main" data-start="0" data-depth="1" data-self="61900" data-total="61900" data-count="1" transform="translate(0.000 36)">
+<title>std.prelude.input_int · stdlib/prelude.vl:7:5 · 累计 61.90 µs (0.00%) · 自身 61.90 µs (0.00%) · 函数调用 1</title><rect width="0.000" height="32" rx="4" fill="hsl(40,96%,74%)"/><text x="9" y="20"></text></g>
+<g class="frame" role="button" tabindex="0" aria-label="sieve · benchmarks/v4_arena/sieve.vl:4:1 · 累计 6.505 s (100.00%) · 自身 3.661 s (56.28%) · 函数调用 1" data-id="2" data-parent="0" data-name="sieve" data-source="benchmarks/v4_arena/sieve.vl:4:1" data-thread="1 · main" data-start="61900" data-depth="1" data-self="3661022600" data-total="6504534200" data-count="1" transform="translate(0.011 36)">
+<title>sieve · benchmarks/v4_arena/sieve.vl:4:1 · 累计 6.505 s (100.00%) · 自身 3.661 s (56.28%) · 函数调用 1</title><rect width="1118.988" height="32" rx="4" fill="hsl(10,96%,68%)"/><text x="9" y="20">sieve</text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.shl · stdlib/math.vl:134:5 · 累计 1.372 s (21.09%) · 自身 1.372 s (21.09%) · 函数调用 19567018" data-id="3" data-parent="2" data-name="std.math.shl" data-source="stdlib/math.vl:134:5" data-thread="1 · main" data-start="61900" data-depth="2" data-self="1371944400" data-total="1371944400" data-count="19567018" transform="translate(0.011 2)">
+<title>std.math.shl · stdlib/math.vl:134:5 · 累计 1.372 s (21.09%) · 自身 1.372 s (21.09%) · 函数调用 19567018</title><rect width="235.229" height="32" rx="4" fill="hsl(33,96%,72%)"/><text x="9" y="20">std.math.shl</text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.bit_and · stdlib/math.vl:122:5 · 累计 166.10 µs (0.00%) · 自身 166.10 µs (0.00%) · 函数调用 2235" data-id="4" data-parent="2" data-name="std.math.bit_and" data-source="stdlib/math.vl:122:5" data-thread="1 · main" data-start="1372006300" data-depth="2" data-self="166100" data-total="166100" data-count="2235" transform="translate(236.240 2)">
+<title>std.math.bit_and · stdlib/math.vl:122:5 · 累计 166.10 µs (0.00%) · 自身 166.10 µs (0.00%) · 函数调用 2235</title><rect width="0.000" height="32" rx="4" fill="hsl(29,96%,71%)"/><text x="9" y="20"></text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.bit_or · stdlib/math.vl:125:5 · 累计 1.292 s (19.86%) · 自身 1.292 s (19.86%) · 函数调用 18294176" data-id="5" data-parent="2" data-name="std.math.bit_or" data-source="stdlib/math.vl:125:5" data-thread="1 · main" data-start="1372172400" data-depth="2" data-self="1292112800" data-total="1292112800" data-count="18294176" transform="translate(236.269 2)">
+<title>std.math.bit_or · stdlib/math.vl:125:5 · 累计 1.292 s (19.86%) · 自身 1.292 s (19.86%) · 函数调用 18294176</title><rect width="221.483" height="32" rx="4" fill="hsl(45,96%,75%)"/><text x="9" y="20">std.math.bit_or</text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.bit_not · stdlib/math.vl:131:5 · 累计 10.27 ms (0.16%) · 自身 10.27 ms (0.16%) · 函数调用 156250" data-id="6" data-parent="2" data-name="std.math.bit_not" data-source="stdlib/math.vl:131:5" data-thread="1 · main" data-start="2664285200" data-depth="2" data-self="10269300" data-total="10269300" data-count="156250" transform="translate(458.752 2)">
+<title>std.math.bit_not · stdlib/math.vl:131:5 · 累计 10.27 ms (0.16%) · 自身 10.27 ms (0.16%) · 函数调用 156250</title><rect width="0.768" height="32" rx="4" fill="hsl(26,96%,71%)"/><text x="9" y="20"></text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.trailing_zeros · stdlib/math.vl:146:5 · 累计 84.98 ms (1.31%) · 自身 84.98 ms (1.31%) · 函数调用 1270607" data-id="7" data-parent="2" data-name="std.math.trailing_zeros" data-source="stdlib/math.vl:146:5" data-thread="1 · main" data-start="2674554500" data-depth="2" data-self="84983200" data-total="84983200" data-count="1270607" transform="translate(460.520 2)">
+<title>std.math.trailing_zeros · stdlib/math.vl:146:5 · 累计 84.98 ms (1.31%) · 自身 84.98 ms (1.31%) · 函数调用 1270607</title><rect width="13.633" height="32" rx="4" fill="hsl(24,96%,70%)"/><text x="9" y="20"></text></g>
+<g class="frame" role="button" tabindex="0" aria-label="std.math.bit_xor · stdlib/math.vl:128:5 · 累计 84.04 ms (1.29%) · 自身 84.04 ms (1.29%) · 函数调用 1270607" data-id="8" data-parent="2" data-name="std.math.bit_xor" data-source="stdlib/math.vl:128:5" data-thread="1 · main" data-start="2759537700" data-depth="2" data-self="84035800" data-total="84035800" data-count="1270607" transform="translate(475.153 2)">
+<title>std.math.bit_xor · stdlib/math.vl:128:5 · 累计 84.04 ms (1.29%) · 自身 84.04 ms (1.29%) · 函数调用 1270607</title><rect width="13.470" height="32" rx="4" fill="hsl(14,96%,68%)"/><text x="9" y="20"></text></g>
+</svg>
+</div>
+<div class="inspection">
+<div class="identity"><strong id="name">选择栈帧</strong><small id="source"></small></div>
+<div class="measure"><small>自身耗时 · Self</small><strong id="own">—</strong><span id="own-share"></span></div>
+<div class="measure"><small>累计耗时 · Total</small><strong id="inclusive">—</strong><span id="inclusive-share"></span></div>
+<div class="measure"><small id="count-title">次数</small><strong id="count">—</strong></div>
+</div>
+</section>
+<section id="hotspots" hidden>
+<div class="ranking"><h2>热点栈帧</h2><span>当前视图按自身耗时排序 · 最多 10 项</span></div>
+<div class="table"><table>
+<thead><tr><th>函数与位置</th><th>自身占比</th><th>自身耗时</th><th>累计耗时</th><th id="hits">次数</th></tr></thead>
+<tbody id="ranking"></tbody>
+</table></div>
+<p class="empty" id="empty" hidden>没有匹配的栈帧</p>
+</section>
+<footer>从下往上阅读调用栈。自身耗时不含子调用，累计耗时包含子调用。多线程同时运行时，线程累计时间可以超过程序耗时。<br>用 <kbd>/</kbd> 搜索，<kbd>Enter</kbd> 放大选中的栈帧，<kbd>Esc</kbd> 清空搜索或返回上一级。</footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const graph = byId('flamegraph'), viewport = byId('viewport'), search = byId('search');
+const total = Number(graph.dataset.total), step = Number(graph.dataset.step);
+const isSample = document.querySelector('[data-mode]').dataset.mode === 'sample';
+const format = t => t < 1000 ? t.toFixed(0)+' ns' : t < 1e6 ? (t/1e3).toFixed(2)+' µs' : t < 1e9 ? (t/1e6).toFixed(2)+' ms' : (t/1e9).toFixed(3)+' s';
+const time = n => (isSample ? '≈ ' : '') + format(n);
+const share = n => (total ? 100*n/total : 0).toFixed(2)+'%';
+const nodes = Array.from(graph.querySelectorAll('.frame'), g => {
+  const d = g.dataset;
+  return {g,rect:g.querySelector('rect'),label:g.querySelector('text'),id:+d.id,parent:+d.parent,name:d.name,
+    source:d.source,thread:d.thread,start:+d.start,depth:+d.depth,self:+d.self,total:+d.total,count:+d.count};
+});
+let focus = null, inspected = null, width = 0;
+document.title = document.querySelector('h1').textContent + ' · Velo Profiler';
+byId('hits').textContent = byId('count-title').textContent = byId('count-label').textContent;
+function button(text, action) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.addEventListener('click', action);
+  return b;
+}
+function inspect(node) {
+  if (!node || node === inspected) return;
+  if (inspected) inspected.g.classList.remove('inspect');
+  node.g.classList.add('inspect');
+  inspected = node;
+  byId('name').textContent = node.name;
+  byId('source').textContent = node.source + '  ·  线程 ' + node.thread;
+  byId('own').textContent = time(node.self);
+  byId('own-share').textContent = share(node.self);
+  byId('inclusive').textContent = time(node.total);
+  byId('inclusive-share').textContent = share(node.total);
+  byId('count').textContent = node.count.toLocaleString();
+}
+function zoom(node) {
+  if (node && !node.total) return;
+  focus = node;
+  byId('up').disabled = byId('reset').disabled = !focus;
+  const crumbs = byId('path');
+  crumbs.replaceChildren(button('全部线程',()=>zoom(null)));
+  const chain = [];
+  for (let frame = focus; frame; frame = nodes[frame.parent]) chain.push(frame);
+  for (const frame of chain.reverse()) {
+    crumbs.append('›', button(frame.name,()=>zoom(frame)));
+  }
+  crumbs.scrollLeft = crumbs.scrollWidth;
+  draw();
+  viewport.scrollTop = viewport.scrollHeight;
+  inspect(focus || nodes.reduce((a,b)=> a && a.total >= b.total ? a : b, null));
+  highlight();
+}
+function draw() {
+  width = Math.max(1, graph.clientWidth);
+  const scale = width / ((focus ? focus.total : total) || 1);
+  const origin = focus ? focus.start : 0;
+  const base = focus ? focus.depth : 0;
+  let max = base;
+  // Nodes are ordered by parent, so visibility is independent of recursion depth.
+  for (const n of nodes) {
+    n.visible = !focus || n===focus || (n.parent>=0 && nodes[n.parent].visible);
+    n.pixels = n.total*scale;
+    n.drawn = n.visible && n.pixels>=0.6;
+    n.g.style.display = n.drawn ? '' : 'none';
+    if (n.drawn) max = Math.max(max,n.depth);
+  }
+  const height = (max-base+1)*step+4;
+  graph.setAttribute('height',height);
+  graph.setAttribute('viewBox','0 0 '+width+' '+height);
+  for (const n of nodes) {
+    if (!n.drawn) continue;
+    const w = Math.max(0.6,n.pixels-1), x = (n.start-origin)*scale;
+    n.g.setAttribute('transform','translate('+x+' '+((max-n.depth)*step+2)+')');
+    n.rect.setAttribute('width',w);
+    const capacity = Math.floor((w-18)/8);
+    const chars = Array.from(n.name);
+    n.label.textContent = capacity<3 ? '' : chars.length<=capacity ? n.name : chars.slice(0,capacity-1).join('')+'…';
+  }
+  // Read text extents together, without forcing a layout for every label.
+  const clipped = nodes.filter(n=>n.drawn && n.label.textContent && n.label.getComputedTextLength()>n.pixels-14);
+  for (const n of clipped) n.label.textContent='';
+}
+function highlight() {
+  const term = search.value.trim().toLowerCase();
+  const found = [];
+  let coverage = 0;
+  for (const n of nodes) {
+    n.inMatch = false;
+    const hit = term && n.visible && n.name.toLowerCase().includes(term);
+    n.g.classList.toggle('match',Boolean(hit));
+    n.g.classList.toggle('dim',Boolean(term && !hit));
+    if (!n.visible) continue;
+    const covered = n.parent>=0 && nodes[n.parent].inMatch;
+    if (hit && !covered) coverage += n.total;
+    n.inMatch = hit || covered;
+    if (!term || hit) found.push(n);
+  }
+  byId('matches').textContent = term ? found.length+' 个匹配栈帧 · 覆盖 '+share(coverage) : '点击栈帧放大 · 悬停查看耗时';
+  found.sort((a,b)=> b.self-a.self || b.total-a.total);
+  const tbody = byId('ranking');
+  tbody.replaceChildren();
+  for (const n of found.slice(0,10)) {
+    const row = tbody.insertRow(), cell = row.insertCell();
+    const jump = button(n.name,()=>{zoom(n);graph.scrollIntoView({block:'nearest'})});
+    jump.className='jump';
+    jump.title=n.source+' · 线程 '+n.thread;
+    const info = document.createElement('small');
+    const caller = n.parent>=0 ? nodes[n.parent].name+' → ' : '';
+    info.textContent=caller+n.source+' · 线程 '+n.thread;
+    cell.append(jump,info);
+    const meter = document.createElement('span'), fill=document.createElement('i');
+    meter.className='bar';
+    fill.style.width=share(n.self);
+    meter.append(fill);
+    row.insertCell().append(meter,share(n.self));
+    row.insertCell().textContent=time(n.self);
+    row.insertCell().textContent=time(n.total);
+    row.insertCell().textContent=n.count.toLocaleString();
+  }
+  byId('hotspots').hidden=false;
+  byId('empty').hidden=Boolean(found.length);
+  if (term && found.length) inspect(found[0]);
+}
+function fromEvent(event) {
+  const group=event.target.closest('.frame');
+  return group && nodes[+group.dataset.id];
+}
+for (const event of ['pointerover','focusin']) graph.addEventListener(event,e=>inspect(fromEvent(e)));
+graph.addEventListener('click',e=>{const n=fromEvent(e); if(n)zoom(n)});
+byId('reset').addEventListener('click',()=>zoom(null));
+const up=()=>zoom(focus ? nodes[focus.parent] || null : null);
+byId('up').addEventListener('click',up);
+search.addEventListener('input',highlight);
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape') {
+    e.preventDefault();
+    if (search.value) {search.value='';highlight()} else up();
+  } else if(e.target!==search && e.key==='/' && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault(); search.focus();
+  } else if (e.key==='Enter' || e.key===' ') {
+    const n=fromEvent(e);
+    if(n){e.preventDefault();zoom(n)}
+  }
+});
+zoom(null);
+if ('ResizeObserver' in window) new ResizeObserver(()=>{if(graph.clientWidth!==width)draw()}).observe(graph);
+else window.addEventListener('resize',draw);
+</script>
+</body>
+</html>

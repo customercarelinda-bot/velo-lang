@@ -1,0 +1,105 @@
+from std.test import assert, assert_eq
+from std.time import monotonic_ns
+
+const COUNT: Int = 1_000_000
+
+### Partition the inclusive range in place. Recurse only on the smaller side
+### so that even an unbalanced partition uses at most logarithmic stack space.
+fn quick_sort(ref var data: Vec[Int], first: Int, last: Int):
+    var low = first
+    var high = last
+    while low < high:
+        let pivot = data[low + (high - low) / 2]
+        var left = low
+        var right = high
+        while left <= right:
+            while data[left] < pivot:
+                left = left + 1
+            while data[right] > pivot:
+                right = right - 1
+            if left <= right:
+                let saved = data[left]
+                data[left] = data[right]
+                data[right] = saved
+                left = left + 1
+                right = right - 1
+        if right - low < high - left:
+            if low < right:
+                quick_sort(ref var data, low, right)
+            low = left
+        else:
+            if left < high:
+                quick_sort(ref var data, left, high)
+            high = right
+
+### Stable bottom-up merge sort. Swap the two buffers after each pass.
+fn merge_sort(mut values: Vec[Int], mut buffer: Vec[Int]) -> Vec[Int]:
+    let n = values.len()
+    var source = values
+    var dest = buffer
+    var width = 1
+    while width < n:
+        var start = 0
+        while start < n:
+            var mid = start + width
+            var end = mid + width
+            if mid > n:
+                mid = n
+            if end > n:
+                end = n
+            var i = start
+            var j = mid
+            var pos = start
+            while pos < end:
+                if j == end or (i < mid and source[i] <= source[j]):
+                    dest[pos] = source[i]
+                    i = i + 1
+                else:
+                    dest[pos] = source[j]
+                    j = j + 1
+                pos = pos + 1
+            start = end
+        let temp = source
+        source = dest
+        dest = temp
+        width = width * 2
+    return source
+
+fn main():
+    var quick: Vec[Int] = Vec.new()
+    var merge: Vec[Int] = Vec.new()
+    var scratch: Vec[Int] = Vec.new()
+    # Park-Miller generator with a fixed seed. Include negatives and duplicates.
+    var seed = 42
+    var i = 0
+    while i < COUNT:
+        seed = seed * 48_271 % 2_147_483_647
+        let value = seed % 2_000_001 - 1_000_000
+        quick.push(value)
+        merge.push(value)
+        scratch.push(0)
+        i = i + 1
+
+    let quick_start = monotonic_ns()
+    quick_sort(ref var quick, 0, COUNT - 1)
+    let quick_ns = monotonic_ns() - quick_start
+    let merge_start = monotonic_ns()
+    let sorted = merge_sort(merge, scratch)
+    let merge_ns = monotonic_ns() - merge_start
+
+    # Check all elements outside both timed intervals. The weighted sum is
+    # order-sensitive and was independently computed with Rust's sort_unstable.
+    assert_eq(quick.len(), COUNT)
+    assert_eq(sorted.len(), COUNT)
+    var checksum = 0
+    i = 0
+    while i < COUNT:
+        let x = quick[i]
+        assert(i == 0 or quick[i - 1] <= x)
+        assert(x == sorted[i])
+        checksum = checksum + (i + 1) * x
+        i = i + 1
+    assert_eq(checksum, 167_009_995_200_144_485)
+    print(f"quick_ns={quick_ns}")
+    print(f"merge_ns={merge_ns}")
+    print(f"checksum={checksum}")

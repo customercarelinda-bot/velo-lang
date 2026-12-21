@@ -1,0 +1,77 @@
+from std.collections import Vec, Map, Set, Deque, PriorityQueue
+from std.test import assert, assert_eq
+
+struct Item:
+    id: Int
+
+fn check_heap() -> Option[Bool]:
+    let queue: PriorityQueue[Int] = PriorityQueue.new()
+    for value in [4, 9, 2, 2, 7, 1]:
+        queue.push(value)
+    for expected in [1, 2, 2, 4, 7, 9]:
+        assert_eq(queue.peek()?, expected)
+        assert_eq(queue.pop()?, expected)
+    assert_eq(queue.len(), 0)
+    let descending: PriorityQueue[String] = PriorityQueue.max_heap()
+    descending.push("a")
+    descending.push("z")
+    assert_eq(descending.pop()?, "z")
+    return Some(true)
+
+fn check_deque() -> Option[Bool]:
+    let q: Deque[String] = Deque.new()
+    q.push_back("tail")
+    q.push_front("head")
+    q.push_back("end")
+    assert_eq(q.to_vec()[1], "tail")
+    assert_eq(q.pop_back()?, "end")
+    assert_eq(q.pop_front()?, "head")
+    assert_eq(q.len(), 1)
+    let objects = Deque[Item].new()
+    objects.push_back(Item(1))
+    var snapshot = objects.to_vec()
+    snapshot[0].id = 7
+    assert_eq(objects.to_vec()[0].id, 1)
+    assert_eq(snapshot[0].id, 7)
+    return Some(true)
+
+fn main():
+    let items = [3, 1, 2, 4]
+    let scaled = items.map(lambda (x: Int) => x * 2)
+    let evens = scaled.filter(lambda (x: Int) => x % 4 == 0)
+    assert_eq(evens.len(), 2)
+    assert(evens.contains(8))
+    items.sort()
+    assert_eq(items[0], 1)
+    items.reverse()
+    assert_eq(items[0], 4)
+    let names = ["a", "c", "b", "a", "x"]
+    names.sort_by(lambda (a: String, b: String) => a > b)
+    assert_eq(names[0], "x")
+    assert_eq(names[1], "c")
+    assert_eq(names[4], "a")
+    for item in names.enumerate():
+        assert_eq(item.value, names[item.index])
+    let seen: Set[String] = Set.new()
+    assert(seen.add("key"))
+    assert(not seen.insert("key"))
+    assert_eq(seen.len(), 1)
+    assert(seen.contains("key"))
+    assert(seen.remove("key"))
+    assert_eq(seen.len(), 0)
+    let table: Map[String, Int] = Map.new()
+    table.insert("x", 42)
+    assert_eq(table.keys()[0], "x")
+    assert_eq(table.values()[0], 42)
+    assert(table.contains("x"))
+    match check_heap():
+        case Some(valid):
+            assert(valid)
+        case none:
+            assert(false)
+    match check_deque():
+        case Some(valid):
+            assert(valid)
+        case none:
+            assert(false)
+    print("std.collections ok")

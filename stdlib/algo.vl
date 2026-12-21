@@ -1,0 +1,632 @@
+### Generic algorithms use zero-based indexes and half-open [left, right) intervals.
+from std.math import bit_and
+from std.test import assert
+
+### Monomorphized comparisons, including user-defined keys.
+pub trait OrderedKey:
+    fn ordered_before(self, ref other: Self) -> Bool
+
+impl OrderedKey for Int:
+    @inline(always)
+    pub fn ordered_before(self, ref other: Int) -> Bool:
+        return self < other
+
+impl OrderedKey for Float:
+    @inline(always)
+    pub fn ordered_before(self, ref other: Float) -> Bool:
+        return self < other
+
+impl OrderedKey for UInt:
+    @inline(always)
+    pub fn ordered_before(self, ref other: UInt) -> Bool:
+        return self < other
+
+impl OrderedKey for Char:
+    @inline(always)
+    pub fn ordered_before(self, ref other: Char) -> Bool:
+        return self < other
+
+impl OrderedKey for String:
+    @inline(always)
+    pub fn ordered_before(self, ref other: String) -> Bool:
+        return self < other
+
+### Affine segment tags require an ordered numeric domain.
+pub trait RangeNumber:
+    fn range_zero(self) -> Self
+    fn range_one(self) -> Self
+    fn range_add(self, value: Self) -> Self
+    fn range_sub(self, value: Self) -> Self
+    fn range_mul(self, value: Self) -> Self
+
+impl RangeNumber for Int:
+    @inline(always)
+    pub fn range_zero(self) -> Int:
+        return 0
+
+    @inline(always)
+    pub fn range_one(self) -> Int:
+        return 1
+
+    @inline(always)
+    pub fn range_add(self, value: Int) -> Int:
+        return self + value
+
+    @inline(always)
+    pub fn range_sub(self, value: Int) -> Int:
+        return self - value
+
+    @inline(always)
+    pub fn range_mul(self, value: Int) -> Int:
+        return self * value
+
+impl RangeNumber for Float:
+    @inline(always)
+    pub fn range_zero(self) -> Float:
+        return 0.0
+
+    @inline(always)
+    pub fn range_one(self) -> Float:
+        return 1.0
+
+    @inline(always)
+    pub fn range_add(self, value: Float) -> Float:
+        return self + value
+
+    @inline(always)
+    pub fn range_sub(self, value: Float) -> Float:
+        return self - value
+
+    @inline(always)
+    pub fn range_mul(self, value: Float) -> Float:
+        return self * value
+
+@inline(always)
+fn smaller[T](a: T, b: T) -> T where T: OrderedKey:
+    if a.ordered_before(ref b):
+        return a
+    return b
+
+@inline(always)
+fn larger[T](a: T, b: T) -> T where T: OrderedKey:
+    if a.ordered_before(ref b):
+        return b
+    return a
+
+### Lazy affine transforms. New (k, b) follows existing (m, d) as (km, kd+b).
+pub class SegTree[T] where T: RangeNumber + OrderedKey:
+    size: Int
+    sums: Vec[T]
+    lows: Vec[T]
+    highs: Vec[T]
+    widths: Vec[T]
+    mul: Vec[T]
+    add: Vec[T]
+    pending: Vec[Bool]
+    zero: T
+    one: T
+
+impl[T] SegTree[T] where T: RangeNumber + OrderedKey:
+    pub fn new(values: Vec[T]) -> Self:
+        let n = values.len()
+        assert(n > 0)
+        let z = values[0].range_zero()
+        let u = values[0].range_one()
+        let cap = 4 * n
+        var tree = SegTree(n, [z] * cap, [z] * cap, [z] * cap, [u] * cap, [u] * cap, [z] * cap, [false] * cap, z, u)
+        tree.build(1, 0, n, values)
+        return tree
+
+    @inline
+    pub fn len(self) -> Int:
+        return self.size
+
+    fn build(self, p: Int, lo: Int, hi: Int, values: Vec[T]):
+        if hi - lo == 1:
+            let x = values[lo]
+            self.sums[p] = x
+            self.lows[p] = x
+            self.highs[p] = x
+            return
+        let mid = (lo + hi) / 2
+        let c = p * 2
+        self.build(c, lo, mid, values)
+        self.build(c + 1, mid, hi, values)
+        self.widths[p] = self.widths[c].range_add(self.widths[c + 1])
+        self.pull(p)
+
+    @inline
+    fn pull(self, p: Int):
+        let c = p * 2
+        self.sums[p] = self.sums[c].range_add(self.sums[c + 1])
+        self.lows[p] = smaller(self.lows[c], self.lows[c + 1])
+        self.highs[p] = larger(self.highs[c], self.highs[c + 1])
+
+    @inline
+    fn apply(self, p: Int, k: T, b: T, leaf: Bool):
+        self.sums[p] = self.sums[p].range_mul(k).range_add(self.widths[p].range_mul(b))
+        let x = self.lows[p].range_mul(k).range_add(b)
+        let y = self.highs[p].range_mul(k).range_add(b)
+        if k.ordered_before(ref self.zero):
+            self.lows[p] = y
+            self.highs[p] = x
+        else:
+            self.lows[p] = x
+            self.highs[p] = y
+        if not leaf:
+            if self.pending[p]:
+                self.mul[p] = self.mul[p].range_mul(k)
+                self.add[p] = self.add[p].range_mul(k).range_add(b)
+            else:
+                self.mul[p] = k
+                self.add[p] = b
+                self.pending[p] = true
+
+    @inline
+    fn push(self, p: Int, lo: Int, mid: Int, hi: Int):
+        if self.pending[p]:
+            let k = self.mul[p]
+            let b = self.add[p]
+            self.apply(2 * p, k, b, mid - lo == 1)
+            self.apply(2 * p + 1, k, b, hi - mid == 1)
+            self.pending[p] = false
+
+    fn update(self, p: Int, lo: Int, hi: Int, l: Int, r: Int, k: T, b: T):
+        if l <= lo and hi <= r:
+            self.apply(p, k, b, hi - lo == 1)
+            return
+        let mid = (lo + hi) / 2
+        self.push(p, lo, mid, hi)
+        if l < mid:
+            self.update(p * 2, lo, mid, l, r, k, b)
+        if r > mid:
+            self.update(p * 2 + 1, mid, hi, l, r, k, b)
+        self.pull(p)
+
+    @inline
+    pub fn range_affine(self, left: Int, right: Int, factor: T, delta: T):
+        assert(0 <= left and left <= right and right <= self.size)
+        if left < right:
+            let n = self.size
+            self.update(1, 0, n, left, right, factor, delta)
+
+    @inline
+    pub fn range_add(self, left: Int, right: Int, delta: T):
+        let k = self.one
+        self.range_affine(left, right, k, delta)
+
+    @inline
+    pub fn range_mul(self, left: Int, right: Int, factor: T):
+        let b = self.zero
+        self.range_affine(left, right, factor, b)
+
+    fn query(self, p: Int, lo: Int, hi: Int, l: Int, r: Int, kind: Int) -> T:
+        if l <= lo and hi <= r:
+            if kind == 0:
+                return self.sums[p]
+            if kind == 1:
+                return self.lows[p]
+            return self.highs[p]
+        let mid = (lo + hi) / 2
+        self.push(p, lo, mid, hi)
+        if r <= mid:
+            return self.query(p * 2, lo, mid, l, r, kind)
+        if l >= mid:
+            return self.query(p * 2 + 1, mid, hi, l, r, kind)
+        let x = self.query(p * 2, lo, mid, l, r, kind)
+        let y = self.query(p * 2 + 1, mid, hi, l, r, kind)
+        if kind == 0:
+            return x.range_add(y)
+        if kind == 1:
+            return smaller(x, y)
+        return larger(x, y)
+
+    @inline
+    pub fn range_sum(self, left: Int, right: Int) -> T:
+        assert(0 <= left and left <= right and right <= self.size)
+        if left == right:
+            return self.zero
+        let n = self.size
+        return self.query(1, 0, n, left, right, 0)
+
+    @inline
+    pub fn range_min(self, left: Int, right: Int) -> T:
+        assert(0 <= left and left < right and right <= self.size)
+        let n = self.size
+        return self.query(1, 0, n, left, right, 1)
+
+    @inline
+    pub fn range_max(self, left: Int, right: Int) -> T:
+        assert(0 <= left and left < right and right <= self.size)
+        let n = self.size
+        return self.query(1, 0, n, left, right, 2)
+
+### Fenwick tree, internally indexed from 1.
+pub class Fenwick[T] where T: RangeNumber:
+    data: Vec[T]
+
+impl Fenwick[Int]:
+    pub fn new(size: Int) -> Self:
+        assert(size >= 0)
+        return Fenwick([0] * (size + 1))
+
+impl[T] Fenwick[T] where T: RangeNumber:
+    ### Linear build. Each node contributes exactly once to its parent.
+    pub fn from_vec(values: Vec[T]) -> Self:
+        let n = values.len()
+        assert(n > 0)
+        var data = [values[0].range_zero()] * (n + 1)
+        for i in 1..=n:
+            data[i] = data[i].range_add(values[i - 1])
+            let j = i + bit_and(i, -i)
+            if j <= n:
+                data[j] = data[j].range_add(data[i])
+        return Fenwick(data)
+
+    @inline
+    pub fn len(self) -> Int:
+        return self.data.len() - 1
+
+    @inline
+    pub fn add(self, index: Int, delta: T):
+        let n = self.len()
+        assert(index >= 0 and index < n)
+        var i = index + 1
+        while i <= n:
+            self.data[i] = self.data[i].range_add(delta)
+            i = i + bit_and(i, -i)
+
+    @inline
+    pub fn prefix_sum(self, right: Int) -> T:
+        assert(right >= 0 and right <= self.len())
+        var s = self.data[0]
+        var i = right
+        while i > 0:
+            s = s.range_add(self.data[i])
+            i = i - bit_and(i, -i)
+        return s
+
+    @inline
+    pub fn range_sum(self, left: Int, right: Int) -> T:
+        assert(left <= right)
+        return self.prefix_sum(right).range_sub(self.prefix_sum(left))
+
+### Union by rank with two-pass path compression.
+pub class DSU:
+    parent: Vec[Int]
+    rank: Vec[Int]
+    sizes: Vec[Int]
+    count: Int
+
+impl DSU:
+    pub fn new(n: Int) -> Self:
+        assert(n >= 0)
+        return DSU([i for i in 0..n], [0] * n, [1] * n, n)
+
+    @inline
+    pub fn find(self, vertex: Int) -> Int:
+        var root = vertex
+        while self.parent[root] != root:
+            root = self.parent[root]
+        var cur = vertex
+        while cur != root:
+            let next = self.parent[cur]
+            self.parent[cur] = root
+            cur = next
+        return root
+
+    pub fn union(self, a: Int, b: Int) -> Bool:
+        var x = self.find(a)
+        var y = self.find(b)
+        if x == y:
+            return false
+        if self.rank[x] < self.rank[y]:
+            x, y = y, x
+        self.parent[y] = x
+        self.sizes[x] = self.sizes[x] + self.sizes[y]
+        if self.rank[x] == self.rank[y]:
+            self.rank[x] = self.rank[x] + 1
+        self.count = self.count - 1
+        return true
+
+    @inline
+    pub fn connected(self, a: Int, b: Int) -> Bool:
+        return self.find(a) == self.find(b)
+
+    @inline
+    pub fn size(self, vertex: Int) -> Int:
+        let root = self.find(vertex)
+        return self.sizes[root]
+
+    @inline
+    pub fn components(self) -> Int:
+        return self.count
+
+### Immutable RMQ, packed rows of length n - 2^k + 1.
+pub class SparseTable[T] where T: OrderedKey:
+    offsets: Vec[Int]
+    widths: Vec[Int]
+    logs: Vec[Int]
+    lows: Vec[T]
+    highs: Vec[T]
+
+impl[T] SparseTable[T] where T: OrderedKey:
+    pub fn new(values: Vec[T]) -> Self:
+        let n = values.len()
+        assert(n > 0)
+        var logs = [0] * (n + 1)
+        for i in 2..=n:
+            logs[i] = logs[i / 2] + 1
+        let offsets = [0]
+        let widths = [1]
+        let lo = [v for v in values]
+        let hi = [v for v in values]
+        var half = 1
+        var start = 0
+        while half <= n / 2:
+            let width = 2 * half
+            let next = lo.len()
+            offsets.push(next)
+            widths.push(width)
+            for i in 0..=n - width:
+                let k = start + i
+                let x = smaller(lo[k], lo[k + half])
+                let y = larger(hi[k], hi[k + half])
+                lo.push(x)
+                hi.push(y)
+            half = width
+            start = next
+        return SparseTable(offsets, widths, logs, lo, hi)
+
+    @inline
+    pub fn range_min(self, left: Int, right: Int) -> T:
+        assert(0 <= left and left < right and right < self.logs.len())
+        let k = self.logs[right - left]
+        let i = self.offsets[k]
+        return smaller(self.lows[i + left], self.lows[i + right - self.widths[k]])
+
+    @inline
+    pub fn range_max(self, left: Int, right: Int) -> T:
+        assert(0 <= left and left < right and right < self.logs.len())
+        let k = self.logs[right - left]
+        let i = self.offsets[k]
+        return larger(self.highs[i + left], self.highs[i + right - self.widths[k]])
+
+    @inline
+    pub fn query(self, left: Int, right: Int) -> T:
+        return self.range_min(left, right)
+
+### First element not less than key, or len if none.
+@inline
+pub fn lower_bound[T](values: Vec[T], key: T) -> Int where T: OrderedKey:
+    var lo = 0
+    var hi = values.len()
+    while lo < hi:
+        let mid = lo + (hi - lo) / 2
+        if values[mid].ordered_before(ref key):
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+@inline
+pub fn upper_bound[T](values: Vec[T], key: T) -> Int where T: OrderedKey:
+    var lo = 0
+    var hi = values.len()
+    while lo < hi:
+        let mid = lo + (hi - lo) / 2
+        if key.ordered_before(ref values[mid]):
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+### First equivalent index or -1.
+@inline
+pub fn binary_search[T](values: Vec[T], key: T) -> Int where T: OrderedKey:
+    let i = lower_bound(values, key)
+    if i < values.len() and not key.ordered_before(ref values[i]):
+        return i
+    return -1
+
+### TimSort-style natural runs. Strict descent is required for a stable reversal.
+fn natural_run[T](mut a: Vec[T], start: Int, n: Int) -> Int where T: OrderedKey:
+    var end = start + 1
+    if end == n:
+        return end
+    if a[end].ordered_before(ref a[start]):
+        end = end + 1
+        while end < n and a[end].ordered_before(ref a[end - 1]):
+            end = end + 1
+        var i = start
+        var j = end - 1
+        while i < j:
+            a[i], a[j] = a[j], a[i]
+            i = i + 1
+            j = j - 1
+    else:
+        end = end + 1
+        while end < n and not a[end].ordered_before(ref a[end - 1]):
+            end = end + 1
+    return end
+
+fn extend_run[T](mut a: Vec[T], start: Int, sorted_end: Int, end: Int) where T: OrderedKey:
+    for i in sorted_end..end:
+        let item = a[i]
+        var lo = start
+        var hi = i
+        while lo < hi:
+            let mid = (lo + hi) / 2
+            if item.ordered_before(ref a[mid]):
+                hi = mid
+            else:
+                lo = mid + 1
+        var j = i
+        while j > lo:
+            a[j] = a[j - 1]
+            j = j - 1
+        a[lo] = item
+
+### Reuse one left-run buffer. A tie is always won by the older run.
+fn merge_runs[T](mut a: Vec[T], mut scratch: Vec[T], left: Int, mid: Int, right: Int) where T: OrderedKey:
+    if not a[mid].ordered_before(ref a[mid - 1]):
+        return
+    let count = mid - left
+    for k in 0..count:
+        if k < scratch.len():
+            scratch[k] = a[left + k]
+        else:
+            scratch.push(a[left + k])
+    var i = 0
+    var j = mid
+    var dest = left
+    while i < count:
+        if j < right and a[j].ordered_before(ref scratch[i]):
+            a[dest] = a[j]
+            j = j + 1
+        else:
+            a[dest] = scratch[i]
+            i = i + 1
+        dest = dest + 1
+
+### Stable adaptive sort. Merge rounds compact the run boundaries in place.
+pub fn sort[T](mut values: Vec[T]) where T: OrderedKey:
+    let n = values.len()
+    if n < 2:
+        return
+    var width = n
+    var extra = 0
+    while width >= 64:
+        if width % 2 != 0:
+            extra = 1
+        width = width / 2
+    width = width + extra
+    var runs = [0]
+    var start = 0
+    while start < n:
+        let end = natural_run(values, start, n)
+        let target = smaller(n, start + width)
+        if end < target:
+            extend_run(values, start, end, target)
+            start = target
+        else:
+            start = end
+        runs.push(start)
+    var count = runs.len() - 1
+    var scratch: Vec[T] = Vec.new()
+    while count > 1:
+        var i = 0
+        var dest = 0
+        while i < count:
+            let right = smaller(i + 2, count)
+            if right == i + 2:
+                merge_runs(values, scratch, runs[i], runs[i + 1], runs[right])
+            dest = dest + 1
+            runs[dest] = runs[right]
+            i = i + 2
+        count = dest
+
+### Iterative heavy-light decomposition. Vertices are numbered from zero.
+pub class HLD:
+    parent: Vec[Int]
+    depth: Vec[Int]
+    sizes: Vec[Int]
+    top: Vec[Int]
+    pos: Vec[Int]
+    order: Vec[Int]
+
+impl HLD:
+    pub fn new(adj: Vec[Vec[Int]], root: Int) -> Self:
+        let n = adj.len()
+        assert(root >= 0 and root < n)
+        var parent = [-1] * n
+        var depth = [0] * n
+        var sizes = [1] * n
+        var heavy = [-1] * n
+        var queue = [root]
+        parent[root] = root
+        for i in 0..n:
+            assert(i < queue.len())
+            let u = queue[i]
+            var seen_parent = false
+            for v in adj[u]:
+                if u != root and v == parent[u]:
+                    assert(not seen_parent)
+                    seen_parent = true
+                else:
+                    assert(parent[v] == -1)
+                    parent[v] = u
+                    depth[v] = depth[u] + 1
+                    queue.push(v)
+            assert(u == root or seen_parent)
+        var i = n - 1
+        while i > 0:
+            let u = queue[i]
+            let p = parent[u]
+            sizes[p] = sizes[p] + sizes[u]
+            if heavy[p] == -1 or sizes[u] > sizes[heavy[p]]:
+                heavy[p] = u
+            i = i - 1
+
+        # Reuse queue for pending light edges. Newer light edges belong to
+        # deeper vertices, so popping them first preserves subtree intervals.
+        var top = [0] * n
+        var pos = [0] * n
+        var order = [0] * n
+        var pending = 1
+        var index = 0
+        while pending > 0:
+            pending = pending - 1
+            let head = queue[pending]
+            var node = head
+            while node != -1:
+                top[node] = head
+                pos[node] = index
+                order[index] = node
+                index = index + 1
+                for child in adj[node]:
+                    if child != parent[node] and child != heavy[node]:
+                        queue[pending] = child
+                        pending = pending + 1
+                node = heavy[node]
+        return HLD(parent, depth, sizes, top, pos, order)
+
+    pub fn linearize[T](self, values: Vec[T]) -> Vec[T]:
+        assert(values.len() == self.order.len())
+        return [values[v] for v in self.order]
+
+    @inline
+    pub fn subtree(self, u: Int) -> (Int, Int):
+        return self.pos[u], self.pos[u] + self.sizes[u]
+
+    @inline
+    fn segment(self, mut tree: SegTree[Int], u: Int, v: Int, delta: Int) -> Int:
+        let left = self.pos[u]
+        let right = self.pos[v] + 1
+        if delta == 0:
+            return tree.range_sum(left, right)
+        tree.range_add(left, right, delta)
+        return 0
+
+    fn path(self, mut tree: SegTree[Int], source: Int, target: Int, delta: Int) -> Int:
+        var u = source
+        var v = target
+        var total = 0
+        while self.top[u] != self.top[v]:
+            if self.depth[self.top[u]] < self.depth[self.top[v]]:
+                u, v = v, u
+            let head = self.top[u]
+            total = total + self.segment(tree, head, u, delta)
+            u = self.parent[head]
+        if self.pos[v] < self.pos[u]:
+            u, v = v, u
+        return total + self.segment(tree, u, v, delta)
+
+    @inline
+    pub fn path_add(self, mut tree: SegTree[Int], u: Int, v: Int, delta: Int):
+        if delta != 0:
+            self.path(tree, u, v, delta)
+
+    @inline
+    pub fn path_sum(self, mut tree: SegTree[Int], u: Int, v: Int) -> Int:
+        return self.path(tree, u, v, 0)

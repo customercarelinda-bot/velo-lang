@@ -1,0 +1,64 @@
+[package]
+name = "velo-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "velo"
+path = "src/main.rs"
+required-features = ["compiler"]
+
+[features]
+default = ["compiler"]
+compiler = ["dep:clap", "dep:bincode", "dep:velo-sema", "dep:velo-ir", "dep:velo-opt", "dep:velo-codegen", "dep:velo-rt", "dep:velo-db", "dep:velo-wasm", "dep:velo-doc", "dep:velo-game", "dep:zip"]
+
+[dependencies]
+velo-doc = { workspace = true, optional = true }
+velo-pkg.workspace = true
+velo-db = { workspace = true, optional = true, features = ["native"] }
+toml.workspace = true
+percent-encoding.workspace = true
+serde.workspace = true
+bincode = { workspace = true, optional = true }
+sha2.workspace = true
+velo-lexer.workspace = true
+clap = { workspace = true, optional = true }
+velo-ast.workspace = true
+velo-parser.workspace = true
+velo-sema = { workspace = true, optional = true }
+velo-opt = { workspace = true, optional = true }
+velo-ir = { workspace = true, optional = true }
+velo-codegen = { workspace = true, optional = true }
+velo-wasm = { workspace = true, optional = true }
+velo-rt = { workspace = true, optional = true }
+velo-game = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
+
+[dev-dependencies]
+velo-fuzz = { path = "../../fuzz" }
+fastrand.workspace = true
+tempfile.workspace = true
+velo-ext.workspace = true
+velo-gpu.workspace = true
+wasmi.workspace = true
+object.workspace = true
+wasmparser.workspace = true
+image.workspace = true
+
+[[test]]
+name = "stability"
+path = "../../tests/stability/main.rs"
+required-features = ["compiler"]
+
+[[example]]
+name = "export_icons"
+path = "examples/export_icons.rs"
+test = true
+
+[[example]]
+name = "differential"
+path = "examples/differential.rs"
+required-features = ["compiler"]
+test = true

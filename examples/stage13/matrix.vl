@@ -1,0 +1,25 @@
+### 每一行紧挨前一行，K 是编译期必须相同的内维。
+struct Matrix[T, const R: usize, const C: usize]:
+    data: Array[Array[T, C], R]
+
+impl[T, const M: usize, const K: usize] Matrix[T, M, K]:
+    @inline(always)
+    fn __mul__[const N: usize](self, rhs: Matrix[T, K, N]) -> Matrix[T, M, N]:
+        var out: Array[Array[T, N], M] = [[0] * N] * M
+        for i in 0..M:
+            for j in 0..N:
+                for k in 0..K:
+                    out[i][j] = out[i][j] + self.data[i][k] * rhs.data[k][j]
+        return Matrix[T, M, N](out)
+
+fn main():
+    let a = Matrix[Int, 2, 3]([[1, 2, 3], [4, 5, 6]])
+    let b = Matrix[Int, 3, 2]([[7, 8], [9, 10], [11, 12]])
+    let c: Matrix[Int, 2, 2] = a * b
+    var other = c
+    other.data[0][0] = 0
+    print(c.data[0][0])
+    print(c.data[0][1])
+    print(c.data[1][0])
+    print(c.data[1][1])
+    print(other.data[0][0])

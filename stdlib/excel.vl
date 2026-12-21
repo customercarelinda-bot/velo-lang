@@ -1,0 +1,19 @@
+import std.csv
+
+### Read the named XLSX worksheet using its first row as column names.
+@extern("velo_std_excel_read_sheet")
+pub fn read_sheet(path: String, name: String) -> std.csv.Table
+
+@extern("velo_std_excel_try_read_sheet")
+pub fn try_read_sheet(path: String, name: String) -> Result[std.csv.Table, String]
+
+### Create an XLSX workbook with a named sheet. Cells are literal strings.
+@extern("velo_std_excel_write_sheet")
+pub fn write_sheet(path: String, name: String, rows: Vec[Vec[String]])
+
+@extern("velo_std_excel_try_write_sheet")
+pub fn try_write_sheet(path: String, name: String, rows: Vec[Vec[String]]) -> Result[Unit, String]
+
+### Deserialize the selected sheet into records by matching field names.
+pub fn read_sheet_as[T](path: String, name: String) -> Vec[T]:
+    return csv.rows_as[T](read_sheet(path, name))

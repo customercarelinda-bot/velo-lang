@@ -1,0 +1,47 @@
+const STEP: Int = 1 + 1
+
+struct Counter:
+    value: Int
+
+impl Counter:
+    fn add(self, delta: Int = STEP):
+        self.value = self.value + delta
+
+    fn next(self):
+        self.add()
+
+    fn read(self) -> Int:
+        return self.value
+
+fn fill(mut data: Vec[Int], value: Int, offset: Int = 0):
+    data[offset] = value
+
+fn path_op(u: Int, v: Int, is_query: Bool = false) -> Int:
+    if is_query:
+        return u * 10 + v
+    return u + v
+
+fn first(data: Vec[Int]) -> Int:
+    return data[0]
+
+fn main():
+    var count = Counter(value: 0)
+    count.next()
+    count.add(delta: 3)
+    var values = [0] * 2
+    fill(values, value: count.read())
+    base = first(values)
+    var calls = 0
+    fn tick() -> Int:
+        calls = calls + 1
+        return calls
+
+    fn sum(n: Int, step: Int = STEP) -> Int:
+        if n == 0:
+            return base
+        return step + sum(n - 1)
+
+    print(path_op(v: tick(), u: tick(), is_query: true))
+    print(path_op(1, 2))
+    print(sum(3))
+    print(calls)

@@ -1,0 +1,6 @@
+### 运行示例，演示转义、原始字符串和跨行字符串。
+fn main():
+    print("Velo \u{2192} UTF-8")  # 普通字符串
+    print(r"src\main.vl")
+    print("""first line
+second line""")

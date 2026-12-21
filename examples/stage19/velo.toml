@@ -1,0 +1,4 @@
+[package]
+name = "stage19"
+version = "0.1.0"
+entry = "src/main.vl"

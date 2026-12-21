@@ -1,0 +1,2 @@
+### Calculate the total boundary of a square.
+fn perimeter(side: Int) -> Int

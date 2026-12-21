@@ -1,0 +1,145 @@
+### Portable packed values. Logical offsets count scalar elements, starting at zero.
+### load_aligned and store_aligned require an offset divisible by the lane count.
+### Ordinary load and store accept any in-bounds offset. Buffers are Vec or Array.
+### Floating lanes use Float at the boundary and integer lanes use Int.
+### Each @intrinsic method lowers directly into typed SIMD operations in Velo IR.
+
+### 4 packed f64 lanes, stored by value.
+pub struct f64x4:
+    bits: Array[Int, 4]
+
+impl f64x4:
+    @intrinsic
+    pub fn splat(value: Float) -> Self
+    @intrinsic
+    pub fn load[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn load_aligned[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn store[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn store_aligned[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn __add__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __sub__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __mul__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __div__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn fma(self, multiplier: Self, addend: Self) -> Self
+    @intrinsic
+    pub fn reduce_sum(self) -> Float
+
+### 8 packed f32 lanes, stored by value.
+pub struct f32x8:
+    bits: Array[Int, 4]
+
+impl f32x8:
+    @intrinsic
+    pub fn splat(value: Float) -> Self
+    @intrinsic
+    pub fn load[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn load_aligned[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn store[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn store_aligned[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn __add__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __sub__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __mul__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __div__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn fma(self, multiplier: Self, addend: Self) -> Self
+    @intrinsic
+    pub fn reduce_sum(self) -> Float
+
+### 4 packed i64 lanes, stored by value.
+pub struct i64x4:
+    bits: Array[Int, 4]
+
+impl i64x4:
+    @intrinsic
+    pub fn splat(value: Int) -> Self
+    @intrinsic
+    pub fn load[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn load_aligned[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn store[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn store_aligned[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn __add__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __sub__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __mul__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __div__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn fma(self, multiplier: Self, addend: Self) -> Self
+    @intrinsic
+    pub fn reduce_sum(self) -> Int
+
+### 8 packed i32 lanes, stored by value.
+pub struct i32x8:
+    bits: Array[Int, 4]
+
+impl i32x8:
+    @intrinsic
+    pub fn splat(value: Int) -> Self
+    @intrinsic
+    pub fn load[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn load_aligned[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn store[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn store_aligned[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn __add__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __sub__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __mul__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __div__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn fma(self, multiplier: Self, addend: Self) -> Self
+    @intrinsic
+    pub fn reduce_sum(self) -> Int
+
+### 16 packed u8 lanes, stored by value.
+pub struct u8x16:
+    bits: Array[Int, 2]
+
+impl u8x16:
+    @intrinsic
+    pub fn splat(value: Int) -> Self
+    @intrinsic
+    pub fn load[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn load_aligned[T](values: T, index: Int = 0) -> Self
+    @intrinsic
+    pub fn store[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn store_aligned[T](self, mut values: T, index: Int = 0)
+    @intrinsic
+    pub fn __add__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __sub__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __mul__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn __div__(self, rhs: Self) -> Self
+    @intrinsic
+    pub fn fma(self, multiplier: Self, addend: Self) -> Self
+    @intrinsic
+    pub fn reduce_sum(self) -> Int

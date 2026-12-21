@@ -1,0 +1,99 @@
+from std.gpu import GpuDevice, GpuBuffer, available
+from std.simd import f32x8
+from std.test import assert_near
+from std.time import monotonic_ns
+
+const N: Int = 1024
+const COUNT: Int = N * N
+
+# One workgroup produces a 16 x 16 output tile. Every invocation loads
+# two values, then all 256 invocations reuse both tiles before overwriting.
+@kernel(workgroup = [16, 16, 1])
+fn matmul(a: Buffer[f32], b: Buffer[f32], mut out: Buffer[f32]):
+    let id = gpu.global_id()
+    let lane = gpu.local_id()
+    let left = gpu.shared[f32](256)
+    let right = gpu.shared[f32](256)
+    let slot = lane.y * 16 + lane.x
+    var total = 0.0
+    for tile in 0..64:
+        left[slot] = a[id.y * 1024 + tile * 16 + lane.x]
+        right[slot] = b[(tile * 16 + lane.y) * 1024 + id.x]
+        gpu.barrier()
+        for k in 0..16:
+            total = total + left[lane.y * 16 + k] * right[k * 16 + lane.x]
+        gpu.barrier()
+    out[id.y * 1024 + id.x] = total
+
+@kernel
+fn vector_add(a: Buffer[f32], b: Buffer[f32], mut out: Buffer[f32]):
+    let i = gpu.global_id().x
+    if i < out.len():
+        out[i] = a[i] + b[i]
+
+# The same non-uniform binary fractions are exactly representable at both
+# precisions, even after summing 1024 products. Distinct seeds test indexing.
+fn data(seed: Int) -> Vec[Float]:
+    var state = seed
+    let lut = [-1.0, -0.75, -0.5, -0.25, 0.125, 0.25, 0.5, 1.0]
+    var values = [0.0] * COUNT
+    for i in 0..COUNT:
+        state = state * 48271 % 2147483647
+        values[i] = lut[state % 8]
+    return values
+
+# CPU baseline uses the same f32 precision, a transposed right matrix
+# and contiguous SIMD loads. Include the transpose in the CPU timing.
+@inline(never)
+fn dot(a: Vec[Float], bt: Vec[Float], row: Int, col: Int) -> Float:
+    var k = 0
+    var acc = f32x8.splat(0.0)
+    while k < N:
+        let x = f32x8.load_aligned(a, row + k)
+        let y = f32x8.load_aligned(bt, col + k)
+        acc = x.fma(y, acc)
+        k = k + 8
+    return acc.reduce_sum()
+
+fn main():
+    let a = data(17)
+    let b = data(71)
+    let init = monotonic_ns()
+    if not available():
+        print("No compute adapter. Both kernels passed offline validation.")
+        return
+    let device = GpuDevice.default()
+    let init_ns = monotonic_ns() - init
+    print(device.name())
+    print(f"init_ns={init_ns}")
+
+    let start = monotonic_ns()
+    let bt: Vec[Float] = Vec.new()
+    for col in 0..N:
+        for row in 0..N:
+            bt.push(b[row * N + col])
+    let product: Vec[Float] = Vec.new()
+    for row in 0..N:
+        for col in 0..N:
+            product.push(dot(a, bt, row * N, col * N))
+    let sums = [a[i] + b[i] for i in 0..COUNT]
+    let cpu_ns = monotonic_ns() - start
+    print(f"cpu_ns={cpu_ns}")
+
+    # Each trial includes four uploads, both dispatches and two blocking
+    # readbacks. Only the first trial also constructs the compute pipelines.
+    for trial in 0..4:
+        let begin = monotonic_ns()
+        let x = GpuBuffer.from_slice(a)
+        let y = GpuBuffer.from_slice(b)
+        let z = GpuBuffer.from_slice([0.0] * COUNT)
+        let w = GpuBuffer.from_slice([0.0] * COUNT)
+        matmul.dispatch((64, 64, 1), x, y, z)
+        vector_add.dispatch(COUNT / 64, x, y, w)
+        let matrix = z.to_vec()
+        let vector = w.to_vec()
+        let gpu_ns = monotonic_ns() - begin
+        for i in 0..COUNT:
+            assert_near(matrix[i], product[i], 0.00001)
+            assert_near(vector[i], sums[i], 0.00001)
+        print(f"trial={trial} gpu_ns={gpu_ns} checked=2097152")

@@ -1,0 +1,26 @@
+import std.time
+
+struct Enemy:
+    x: Int
+    y: Int
+    dx: Int
+    dy: Int
+    hp: Int
+    id: Int
+    team: Int
+    frame: Int
+
+fn main():
+    # Only the update and reduction are timed. Keep the same field accesses,
+    # initial values and iteration order for both storage layouts.
+    var enemies = [Enemy(i, i * 2, i % 3 - 1, i % 5 - 2, 100, i, i % 2, 0) for i in 0..50_000]
+    let start = time.monotonic_ns()
+    var checksum = 0
+    for frame in 0..60:
+        for i in 0..enemies.len():
+            enemies[i].x = enemies[i].x + enemies[i].dx
+            enemies[i].y = enemies[i].y + enemies[i].dy
+            checksum = checksum + enemies[i].x + enemies[i].y
+    let elapsed = time.monotonic_ns() - start
+    print(checksum)
+    print(elapsed)

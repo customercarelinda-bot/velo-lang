@@ -1,0 +1,541 @@
+include <lexer.vlh>
+from std.str import bytes, char_len, from_utf8, join as lex_join
+from std.collections import Vec
+
+class Lexed:
+    pub kinds: Vec[Int]
+    pub starts: Vec[Int]
+    pub ends: Vec[Int]
+    pub words: Vec[String]
+    pub values: Vec[String]
+    pub errors: Vec[Int]
+
+fn lex_keywords() -> Map[String, Int]:
+    let table: Map[String, Int] = Map.new()
+    let reserved = [
+        "let", "var", "const", "static", "if", "elif", "else", "match", "for", "in",
+        "while", "loop", "break", "continue", "return", "defer", "fn", "await", "spawn",
+        "yield", "lambda", "struct", "class", "enum", "trait", "impl", "type", "self",
+        "Self", "super", "import", "from", "pub", "mod", "try", "raise", "unsafe",
+        "ref", "move", "true", "false", "none", "and", "or", "not", "is"
+    ]
+    let contextual = [
+        "case", "async", "where", "as", "catch", "mut", "include", "macro", "comptime", "region", "noarc", "module", "extern"
+    ]
+    for i in 0..reserved.len():
+        table.insert(reserved[i], 100 + i)
+    for i in 0..contextual.len():
+        table.insert(contextual[i], 200 + i)
+    return table
+
+fn lex_alpha(c: Int) -> Bool:
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+
+fn lex_decimal(c: Int) -> Bool:
+    return c >= 48 and c <= 57
+
+fn lex_digit(c: Int) -> Int:
+    if lex_decimal(c):
+        return c - 48
+    if c >= 65 and c <= 70:
+        return c - 55
+    if c >= 97 and c <= 102:
+        return c - 87
+    return 16
+
+fn lex_width(c: Int) -> Int:
+    if c < 192:
+        return 1
+    if c < 224:
+        return 2
+    if c < 240:
+        return 3
+    return 4
+
+fn lex_utf8(scalar: Int) -> String:
+    let octets: Vec[Int] = []
+    if scalar < 128:
+        octets.push(scalar)
+    elif scalar < 2048:
+        octets.push(192 + scalar / 64)
+        octets.push(128 + scalar % 64)
+    elif scalar < 65536:
+        octets.push(224 + scalar / 4096)
+        octets.push(128 + scalar / 64 % 64)
+        octets.push(128 + scalar % 64)
+    else:
+        octets.push(240 + scalar / 262144)
+        octets.push(128 + scalar / 4096 % 64)
+        octets.push(128 + scalar / 64 % 64)
+        octets.push(128 + scalar % 64)
+    match from_utf8(octets):
+        case Ok(value):
+            return value
+        case Err(_):
+            return "�"
+
+class LexCursor:
+    source: String
+    data: Vec[Int]
+    pos: Int
+    keywords: Map[String, Int]
+    levels: Vec[Int]
+    closers: Vec[Int]
+    openings: Vec[Int]
+    depth: Int
+    result: Lexed
+    unmatched: Vec[Int]
+    recover: Int
+
+impl LexCursor:
+    fn peek(ref self, by: Int) -> Int:
+        let index = self.pos + by
+        if index >= self.data.len():
+            return -1
+        return self.data[index]
+
+    fn emit(ref var self, code: Int, start: Int, decoded: String = ""):
+        let end = self.pos
+        let raw = self.source[start:end] + ""
+        self.result.kinds.push(code)
+        self.result.starts.push(start)
+        self.result.ends.push(end)
+        self.result.words.push(raw)
+        self.result.values.push(decoded)
+
+    fn error_at(ref var self, at: Int):
+        self.result.errors.push(at)
+
+    fn skip_word(ref var self):
+        loop:
+            let c = self.peek(0)
+            if c != 95 and not lex_alpha(c) and not lex_decimal(c):
+                break
+            self.pos = self.pos + 1
+
+    fn word(ref var self):
+        let start = self.pos
+        self.skip_word()
+        match self.keywords.get(self.source[start:self.pos]):
+            case Some(kind):
+                self.emit(kind, start)
+            case none:
+                self.emit(0, start)
+
+    fn indent(ref var self, start: Int, tabs: Int):
+        if tabs > 0:
+            self.error_at(start)
+        let width = self.pos - start + 3 * tabs
+        let prev = self.levels[self.levels.len() - 1]
+        if width > prev:
+            if width != prev + 4:
+                self.error_at(start)
+            self.levels.push(width)
+            self.emit(15, start)
+        elif width < prev:
+            while self.levels[self.levels.len() - 1] > width:
+                self.levels.pop()
+                let at = self.pos
+                self.emit(16, at)
+            if self.levels[self.levels.len() - 1] != width:
+                self.error_at(start)
+
+    # Digits must flank every underscore. A malformed number still consumes
+    # the entire word, so the parser never sees a stray exponent or suffix.
+    fn digits(ref var self, base: Int) -> Bool:
+        var valid = true
+        var after = false
+        loop:
+            let c = self.peek(0)
+            if lex_digit(c) < base:
+                after = true
+            elif c == 95:
+                if not after:
+                    valid = false
+                after = false
+            else:
+                break
+            self.pos = self.pos + 1
+        return valid and after
+
+    fn number(ref var self):
+        let start = self.pos
+        var radix = 10
+        if self.peek(0) == 48:
+            match self.peek(1):
+                case 120:
+                    radix = 16
+                case 98:
+                    radix = 2
+                case 111:
+                    radix = 8
+                case _:
+                    radix = 10
+        if radix != 10:
+            self.pos = self.pos + 2
+        var valid = self.digits(radix)
+        var kind = 2
+        if radix == 10:
+            if self.peek(0) == 46 and lex_decimal(self.peek(1)):
+                kind = 3
+                self.pos = self.pos + 1
+                if not self.digits(10):
+                    valid = false
+            if self.peek(0) == 101 or self.peek(0) == 69:
+                kind = 3
+                self.pos = self.pos + 1
+                if self.peek(0) == 43 or self.peek(0) == 45:
+                    self.pos = self.pos + 1
+                if not self.digits(10):
+                    valid = false
+        let end = self.pos
+        self.skip_word()
+        if not valid or end != self.pos:
+            kind = 48
+            self.error_at(start)
+        self.emit(kind, start)
+
+    fn include_path(ref self) -> Bool:
+        let kinds = self.result.kinds
+        let n = kinds.len()
+        if self.levels.len() != 1 or self.closers.len() != 0 or n == 0:
+            return false
+        if kinds[n - 1] != 206:
+            return false
+        if n == 1:
+            return true
+        let before = kinds[n - 2]
+        return before == 14 or before == 16 or before == 13
+
+    fn header(ref var self):
+        let start = self.pos
+        self.pos = self.pos + 1
+        while self.peek(0) != -1 and self.peek(0) != 10 and self.peek(0) != 13:
+            if self.peek(0) == 62:
+                self.pos = self.pos + 1
+                self.emit(28, start)
+                return
+            self.pos = self.pos + 1
+        self.error_at(start)
+        self.emit(48, start)
+
+    fn operator(ref var self, c: Int) -> Int:
+        self.pos = self.pos + lex_width(c)
+        let next = self.peek(0)
+        if c == 46 and next == 46:
+            self.pos = self.pos + 1
+            if self.peek(0) == 61:
+                self.pos = self.pos + 1
+                return 26
+            return 25
+        if next == 62 and (c == 45 or c == 61 or c == 124):
+            self.pos = self.pos + 1
+            if c == 45:
+                return 32
+            if c == 61:
+                return 33
+            return 34
+        if next == 61 and (c == 61 or c == 33 or c == 60 or c == 62):
+            self.pos = self.pos + 1
+            if c == 61:
+                return 42
+            if c == 33:
+                return 43
+            if c == 60:
+                return 45
+            return 47
+        if c == 64 and lex_alpha(next):
+            return 27
+        if c == 33 and next == 40:
+            return 29
+        match c:
+            case 40:
+                return 18
+            case 41:
+                return 19
+            case 91:
+                return 20
+            case 93:
+                return 21
+            case 123:
+                return 22
+            case 125:
+                return 23
+            case 46:
+                return 24
+            case 44:
+                return 30
+            case 58:
+                return 31
+            case 63:
+                return 35
+            case 43:
+                return 36
+            case 45:
+                return 37
+            case 42:
+                return 38
+            case 47:
+                return 39
+            case 37:
+                return 40
+            case 61:
+                return 41
+            case 60:
+                return 44
+            case 62:
+                return 46
+            case _:
+                return 48
+
+    fn unclosed(ref var self):
+        let at = self.openings[self.openings.len() - 1]
+        self.openings.pop()
+        if self.closers[self.closers.len() - 1] == 11:
+            self.depth = self.depth - 1
+        self.closers.pop()
+        self.error_at(at)
+
+    fn symbol(ref var self, c: Int):
+        let start = self.pos
+        let kind = self.operator(c)
+        if kind == 18 or kind == 20 or kind == 22:
+            self.closers.push(kind + 1)
+            self.openings.push(start)
+            if self.recover < self.unmatched.len() and self.unmatched[self.recover] == start:
+                self.recover = self.recover + 1
+                self.unclosed()
+        elif kind == 19 or kind == 21 or kind == 23:
+            let n = self.closers.len()
+            var wanted = -1
+            if n > 0:
+                wanted = self.closers[n - 1]
+            if wanted == 11 and kind == 23:
+                self.closers.pop()
+                self.openings.pop()
+                self.depth = self.depth - 1
+                if self.result.kinds[self.result.kinds.len() - 1] == 10:
+                    self.error_at(start)
+                self.emit(11, start)
+                self.formatted()
+                return
+            if n > 0 and wanted != 11:
+                self.closers.pop()
+                self.openings.pop()
+            if wanted != kind:
+                self.error_at(start)
+        elif kind == 48:
+            self.error_at(start)
+        self.emit(kind, start)
+
+    # Decode one escape as UTF-8. Invalid scalars become U+FFFD and
+    # the byte span always includes the original spelling.
+    fn escape(ref var self) -> String:
+        let start = self.pos
+        self.pos = self.pos + 1
+        let c = self.peek(0)
+        if c != -1 and c != 10 and c != 13:
+            self.pos = self.pos + lex_width(c)
+            if c == 34 or c == 39 or c == 92:
+                return self.source[start + 1:self.pos]
+            if c == 110:
+                return "\n"
+            if c == 114:
+                return "\r"
+            if c == 116:
+                return "\t"
+            if c == 48:
+                return "\0"
+            if c == 117 and self.peek(0) == 123:
+                self.pos = self.pos + 1
+                let begin = self.pos
+                var scalar = 0
+                while lex_digit(self.peek(0)) < 16:
+                    if self.pos - begin < 6:
+                        scalar = scalar * 16 + lex_digit(self.peek(0))
+                    self.pos = self.pos + 1
+                let count = self.pos - begin
+                if self.peek(0) == 125:
+                    self.pos = self.pos + 1
+                    if count > 0 and count <= 6 and scalar <= 1114111 and (scalar < 55296 or scalar > 57343):
+                        return lex_utf8(scalar)
+        self.error_at(start)
+        return "�"
+
+    fn quoted(ref var self, kind: Int, start: Int):
+        let multi = kind == 7 and self.depth == 0
+        var delimiter = 34
+        if kind == 4:
+            delimiter = 39
+        var chunk = self.pos
+        let parts: Vec[String] = []
+        loop:
+            let c = self.peek(0)
+            if c == delimiter and (kind != 7 or (self.peek(1) == 34 and self.peek(2) == 34)):
+                parts.push(self.source[chunk:self.pos])
+                self.pos = self.pos + 1
+                if kind == 7:
+                    self.pos = self.pos + 2
+                let decoded = lex_join(parts, "")
+                if kind == 4 and char_len(decoded) != 1:
+                    self.error_at(start)
+                self.emit(kind, start, decoded)
+                return
+            if c == -1 or (not multi and (c == 10 or c == 13)):
+                self.error_at(start)
+                parts.push(self.source[chunk:self.pos])
+                let decoded = lex_join(parts, "")
+                self.emit(kind, start, decoded)
+                return
+            if c == 92 and kind != 6:
+                parts.push(self.source[chunk:self.pos])
+                let escaped = self.escape()
+                parts.push(escaped)
+                chunk = self.pos
+            else:
+                self.pos = self.pos + 1
+
+    # Each interpolation pushes an ordinary delimiter. This keeps nesting
+    # iterative even for formatted strings containing more formatted strings.
+    fn formatted(ref var self):
+        let start = self.pos
+        var chunk = self.pos
+        let parts: Vec[String] = []
+        loop:
+            let c = self.peek(0)
+            if (c == 123 or c == 125) and self.peek(1) == c:
+                parts.push(self.source[chunk:self.pos + 1])
+                self.pos = self.pos + 2
+                chunk = self.pos
+            elif c == 125:
+                let at = self.pos
+                self.error_at(at)
+                self.pos = self.pos + 1
+            elif c == 92:
+                parts.push(self.source[chunk:self.pos])
+                let escaped = self.escape()
+                parts.push(escaped)
+                chunk = self.pos
+            elif c == -1 or c == 10 or c == 13 or c == 34 or c == 123:
+                break
+            else:
+                self.pos = self.pos + 1
+        if start != self.pos:
+            parts.push(self.source[chunk:self.pos])
+            let decoded = lex_join(parts, "")
+            self.emit(9, start, decoded)
+        let at = self.pos
+        if self.peek(0) == 34:
+            self.pos = self.pos + 1
+            self.emit(12, at)
+        elif self.peek(0) == 123:
+            self.pos = self.pos + 1
+            self.closers.push(11)
+            self.openings.push(at)
+            self.depth = self.depth + 1
+            self.emit(10, at)
+        else:
+            self.error_at(start)
+
+    fn token(ref var self, c: Int):
+        let start = self.pos
+        if c == 60 and self.include_path():
+            self.header()
+        elif c == 102 and self.peek(1) == 34:
+            self.pos = self.pos + 2
+            self.emit(8, start)
+            self.formatted()
+        elif c == 114 and self.peek(1) == 34:
+            self.pos = self.pos + 2
+            self.quoted(6, start)
+        elif c == 34 and self.peek(1) == 34 and self.peek(2) == 34:
+            self.pos = self.pos + 3
+            self.quoted(7, start)
+        elif c == 34:
+            self.pos = self.pos + 1
+            self.quoted(5, start)
+        elif c == 39:
+            self.pos = self.pos + 1
+            self.quoted(4, start)
+        elif lex_decimal(c):
+            self.number()
+        elif lex_alpha(c) or c == 95:
+            self.word()
+        else:
+            self.symbol(c)
+
+    fn scan(ref var self):
+        var active = false
+        while self.pos < self.data.len():
+            let space = self.pos
+            var tabs = 0
+            while self.peek(0) == 32 or self.peek(0) == 9:
+                if self.peek(0) == 9:
+                    tabs = tabs + 1
+                self.pos = self.pos + 1
+            let c = self.peek(0)
+            let start = self.pos
+            if c == -1:
+                break
+            if c == 35:
+                let doc = self.peek(1) == 35 and self.peek(2) == 35
+                while self.peek(0) != -1 and self.peek(0) != 10 and self.peek(0) != 13:
+                    self.pos = self.pos + 1
+                if doc:
+                    self.emit(13, start)
+            elif c == 10 or c == 13:
+                self.pos = self.pos + 1
+                if c == 13:
+                    if self.peek(0) == 10:
+                        self.pos = self.pos + 1
+                    else:
+                        self.error_at(start)
+                while self.depth > 0:
+                    self.unclosed()
+                if active and self.closers.len() == 0:
+                    self.emit(14, start)
+                    active = false
+            else:
+                if not active:
+                    self.indent(space, tabs)
+                    active = true
+                self.token(c)
+        if active:
+            let at = self.pos
+            self.emit(14, at)
+
+    fn finish(ref var self):
+        while self.closers.len() > 0:
+            self.unclosed()
+        while self.levels.len() > 1:
+            self.levels.pop()
+            let at = self.pos
+            self.emit(16, at)
+        let at = self.pos
+        self.emit(17, at)
+        self.result.errors.sort()
+
+fn lex_cursor(source: String, data: Vec[Int], keys: Map[String, Int], unmatched: Vec[Int]) -> LexCursor:
+    let result = Lexed([], [], [], [], [], [])
+    return LexCursor(source, data, 0, keys, [0], [], [], 0, result, unmatched, 0)
+
+fn lex(source: String) -> Lexed:
+    let data = bytes(source)
+    let keys = lex_keywords()
+    var cursor = lex_cursor(source, data, keys, [])
+    cursor.scan()
+    # Only an unclosed opener spanning a line break needs a recovery scan.
+    # Matched groups still suppress newlines during the second pass.
+    if cursor.openings.len() > 0:
+        for i in cursor.openings[0]..data.len():
+            if data[i] == 10:
+                let retry: Vec[Int] = []
+                for j in 0..cursor.openings.len():
+                    if cursor.closers[j] != 11:
+                        retry.push(cursor.openings[j])
+                var recovered = lex_cursor(source, data, keys, retry)
+                recovered.scan()
+                recovered.finish()
+                return recovered.result
+    cursor.finish()
+    return cursor.result

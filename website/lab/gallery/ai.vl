@@ -1,0 +1,5 @@
+from std.ai import FSM
+fn main():
+    let bot = FSM.new()
+    println(bot.update(true, false))
+    println(bot.update(true, true))

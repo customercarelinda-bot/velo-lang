@@ -1,0 +1,55 @@
+import std.num
+from std.num import NDArray
+from std.test import assert, assert_eq, assert_near
+
+@test
+fn packed_arrays():
+    let a: NDArray[f64] = num.arange(1, 7).reshape([2, 3])
+    let row = num.array([10, 20, 30])
+    let column = num.array([1.0, 2.0]).reshape([2, 1])
+    let b = ((a + row) * column - row) / column
+    assert_eq(a.dtype(), "f64")
+    assert_eq(b.shape()[0], 2)
+    assert_eq(b.shape()[1], 3)
+    assert_near(b.at([0, 2]), 3.0, 0.0)
+    assert_near(b.at([-1, -1]), 21.0, 0.0)
+    assert_near(a[0], 1.0, 0.0)
+    assert_near(a[-1], 6.0, 0.0)
+    assert_near(num.sum(a), 21.0, 0.0)
+    assert_near(num.mean(a), 3.5, 0.0)
+    assert_near(num.min(a), 1.0, 0.0)
+    assert_near(num.max(a), 6.0, 0.0)
+    assert_eq(num.argmax(a), 5)
+    assert_eq(num.array([3.0, 3.0]).argmax(), 0)
+    assert_near(num.zeros([2, 3]).sum(), 0.0, 0.0)
+    assert_near(num.ones(19).sum(), 19.0, 0.0)
+    assert_near(num.arange(9, 1, -2).sum(), 24.0, 0.0)
+    assert_near(num.arangef(0.0, 1.0, 0.25).sum(), 1.5, 0.0)
+    assert_near(num.linspace(0.0, 1.0, 5).to_vec()[3], 0.75, 0.0)
+    assert_near(num.zeros(0).sum(), 0.0, 0.0)
+
+@test
+fn products():
+    let x = num.reshape(num.arange(6), [2, -1])
+    let y = num.arange(1, 7).reshape([3, 2])
+    let z = x @ y
+    assert_near(z.at([0, 0]), 13.0, 0.0)
+    assert_near(z.at([1, 1]), 52.0, 0.0)
+    assert_near(num.matmul(x, y).sum(), 121.0, 0.0)
+    assert_near((x @ y + num.ones([2, 2])).sum(), 125.0, 0.0)
+    let v: NDArray[f32] = num.array32([16777217.0, 3.0])
+    assert_eq(v.dtype(), "f32")
+    assert_near(v[0], 16777216.0, 0.0)
+    assert_eq(v.astype64().dtype(), "f64")
+    assert_eq(x.astype32().dtype(), "f32")
+    let t = num.arange32(35)
+    assert_eq((t * 2).dtype(), "f32")
+    assert_near((t * 2.0 + 1 - 1.0).sum(), 1190.0, 0.0)
+    assert_near(num.zeros32(3).sum(), 0.0, 0.0)
+    assert_near(num.linspace32(1.0, 5.0, 5).mean(), 3.0, 0.0)
+    assert_near((num.ones32([2, 3]) @ num.ones32([3, 9])).sum(), 54.0, 0.0)
+
+fn main():
+    packed_arrays()
+    products()
+    print("std.num ok")

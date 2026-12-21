@@ -1,0 +1,10 @@
+include <limits.vlh>
+mod scores
+from std.math import gcd
+
+fn main():
+    var total = 0
+    for i in 0..LIMIT:
+        total = total + scores.rank(i, true)
+    print(total)
+    print(gcd(bias(77), 36))

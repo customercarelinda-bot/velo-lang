@@ -1,0 +1,1306 @@
+include <parser.vlh>
+
+# Pure numeric grammar. All names, literals and source spans stay in Lexed.
+# The null record is scratch space during parsing: [cursor, depth, fault,
+# module flags, first error, last error, first header token, first item].
+const P_T_IDENT: Int = 0
+const P_T_KEYWORD: Int = 1
+const P_T_INTEGER: Int = 2
+const P_T_FLOAT: Int = 3
+const P_T_CHAR: Int = 4
+const P_T_STRING: Int = 5
+const P_T_RAW_STRING: Int = 6
+const P_T_MULTILINE: Int = 7
+const P_T_F_START: Int = 8
+const P_T_F_TEXT: Int = 9
+const P_T_INTERP_START: Int = 10
+const P_T_INTERP_END: Int = 11
+const P_T_F_END: Int = 12
+const P_T_DOC: Int = 13
+const P_T_NEWLINE: Int = 14
+const P_T_INDENT: Int = 15
+const P_T_DEDENT: Int = 16
+const P_T_EOF: Int = 17
+const P_T_LP: Int = 18
+const P_T_RP: Int = 19
+const P_T_LS: Int = 20
+const P_T_RS: Int = 21
+const P_T_LB: Int = 22
+const P_T_RB: Int = 23
+const P_T_DOT: Int = 24
+const P_T_RANGE: Int = 25
+const P_T_RANGE_EQ: Int = 26
+const P_T_AT: Int = 27
+const P_T_INCLUDE_PATH: Int = 28
+const P_T_BANG: Int = 29
+const P_T_COMMA: Int = 30
+const P_T_COLON: Int = 31
+const P_T_ARROW: Int = 32
+const P_T_FAT_ARROW: Int = 33
+const P_T_PIPE: Int = 34
+const P_T_QUESTION: Int = 35
+const P_T_PLUS: Int = 36
+const P_T_MINUS: Int = 37
+const P_T_STAR: Int = 38
+const P_T_SLASH: Int = 39
+const P_T_PERCENT: Int = 40
+const P_T_EQ: Int = 41
+const P_T_EQ_EQ: Int = 42
+const P_T_NE: Int = 43
+const P_T_LT: Int = 44
+const P_T_LE: Int = 45
+const P_T_GT: Int = 46
+const P_T_GE: Int = 47
+const P_T_INVALID: Int = 48
+const P_T_LET: Int = 100
+const P_T_VAR: Int = 101
+const P_T_CONST: Int = 102
+const P_T_STATIC: Int = 103
+const P_T_IF: Int = 104
+const P_T_ELIF: Int = 105
+const P_T_ELSE: Int = 106
+const P_T_MATCH: Int = 107
+const P_T_FOR: Int = 108
+const P_T_IN: Int = 109
+const P_T_WHILE: Int = 110
+const P_T_LOOP: Int = 111
+const P_T_BREAK: Int = 112
+const P_T_CONTINUE: Int = 113
+const P_T_RETURN: Int = 114
+const P_T_DEFER: Int = 115
+const P_T_FN: Int = 116
+const P_T_AWAIT: Int = 117
+const P_T_SPAWN: Int = 118
+const P_T_YIELD: Int = 119
+const P_T_LAMBDA: Int = 120
+const P_T_STRUCT: Int = 121
+const P_T_CLASS: Int = 122
+const P_T_ENUM: Int = 123
+const P_T_TRAIT: Int = 124
+const P_T_IMPL: Int = 125
+const P_T_TYPE: Int = 126
+const P_T_SELF: Int = 127
+const P_T_SELF_TYPE: Int = 128
+const P_T_SUPER: Int = 129
+const P_T_IMPORT: Int = 130
+const P_T_FROM: Int = 131
+const P_T_PUB: Int = 132
+const P_T_MOD: Int = 133
+const P_T_TRY: Int = 134
+const P_T_RAISE: Int = 135
+const P_T_UNSAFE: Int = 136
+const P_T_REF: Int = 137
+const P_T_MOVE: Int = 138
+const P_T_TRUE: Int = 139
+const P_T_FALSE: Int = 140
+const P_T_NONE: Int = 141
+const P_T_AND: Int = 142
+const P_T_OR: Int = 143
+const P_T_NOT: Int = 144
+const P_T_IS: Int = 145
+const P_T_CASE: Int = 200
+const P_T_ASYNC: Int = 201
+const P_T_WHERE: Int = 202
+const P_T_AS: Int = 203
+const P_T_CATCH: Int = 204
+const P_T_MUT: Int = 205
+const P_T_INCLUDE: Int = 206
+const P_T_MACRO: Int = 207
+const P_T_COMPTIME: Int = 208
+const P_T_REGION: Int = 209
+const P_T_NOARC: Int = 210
+const P_T_MODULE: Int = 211
+const P_T_EXTERN: Int = 212
+
+@noarc
+fn p_at(k: Vec[Int], at: Int) -> Int:
+    if at >= k.len():
+        return P_T_EOF
+    return k[at]
+
+@noarc
+fn p_is_name(kind: Int) -> Bool:
+    return kind == P_T_IDENT or kind >= P_T_CASE or kind == P_T_SPAWN or (kind >= P_T_SELF and kind <= P_T_SUPER)
+
+@noarc
+fn p_literal(kind: Int) -> Bool:
+    return (kind >= P_T_INTEGER and kind <= P_T_MULTILINE) or (kind >= P_T_TRUE and kind <= P_T_NONE)
+
+@noarc
+fn p_fault(mut n: Vec[Int]):
+    if n[2] == 0:
+        n[2] = 1
+        let pos = n[0]
+        let issue = p_node(n, 99, pos, pos)
+        let last = n[5]
+        if last == 0:
+            n[4] = issue
+        else:
+            n[last + 5] = issue
+        n[5] = issue
+
+@noarc
+fn p_eat(k: Vec[Int], mut n: Vec[Int], token: Int) -> Bool:
+    let pos = n[0]
+    if p_at(k, pos) == token:
+        n[0] = pos + 1
+        return true
+    return false
+
+@noarc
+fn p_need(k: Vec[Int], mut n: Vec[Int], token: Int):
+    # A failed expectation must not swallow the next statement's newline.
+    if n[2] == 0 and not p_eat(k, n, token):
+        p_fault(n)
+
+@noarc
+fn p_name(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let pos = n[0]
+    if p_is_name(p_at(k, pos)):
+        n[0] = pos + 1
+    else:
+        p_fault(n)
+    return pos
+
+@noarc
+fn p_begin(mut n: Vec[Int], tag: Int) -> Int:
+    let start = n[0]
+    return p_node(n, tag, start, start)
+
+@noarc
+fn p_leaf(mut n: Vec[Int], tag: Int) -> Int:
+    let id = p_begin(n, tag)
+    n[0] = n[0] + 1
+    return p_end(n, id)
+
+@noarc
+fn p_wrap(mut n: Vec[Int], tag: Int, left: Int) -> Int:
+    let first = n[left + 1]
+    let op = n[0]
+    let id = p_node(n, tag, first, op)
+    p_link(n, id, left)
+    return id
+
+@noarc
+fn p_enter(mut n: Vec[Int]) -> Bool:
+    if n[1] >= 192:
+        p_fault(n)
+        return false
+    n[1] = n[1] + 1
+    return true
+
+@noarc
+fn p_leave(mut n: Vec[Int], id: Int) -> Int:
+    n[1] = n[1] - 1
+    return id
+
+@noarc
+fn p_skip_group(k: Vec[Int], start: Int) -> Int:
+    var pos = start
+    var depth = 0
+    while pos < k.len():
+        let t = k[pos]
+        if t == P_T_LP or t == P_T_LS or t == P_T_LB:
+            depth = depth + 1
+        elif t == P_T_RP or t == P_T_RS or t == P_T_RB:
+            depth = depth - 1
+        elif t == P_T_EOF or t == P_T_NEWLINE:
+            return pos
+        pos = pos + 1
+        if depth == 0:
+            break
+    return pos
+
+# A single arithmetic index retains its indexing interpretation for a[i+1](x).
+@noarc
+fn p_specializes(k: Vec[Int], start: Int, bare_name: Bool) -> Bool:
+    let end = p_skip_group(k, start)
+    if p_at(k, end) != P_T_LP or end <= start + 2:
+        return false
+    var pos = start + 1
+    var simple = true
+    while pos < end - 1:
+        let t = k[pos]
+        if t == P_T_LS or t == P_T_LP:
+            pos = p_skip_group(k, pos)
+            continue
+        if t == P_T_COLON:
+            return false
+        if t == P_T_COMMA:
+            return true
+        if bare_name and pos > start + 1 and t >= P_T_PLUS and t <= P_T_PERCENT:
+            simple = false
+        pos = pos + 1
+    return simple
+
+### Distinguish tuple types from grouped constant dimensions, and skip nested
+### arguments when testing for a call or an arithmetic operator.
+@noarc
+fn p_const_arg(k: Vec[Int], start: Int) -> Bool:
+    let first = p_at(k, start)
+    if first == P_T_INTEGER or first == P_T_MINUS or first == P_T_PLUS:
+        return true
+    if not p_is_name(first) and first != P_T_LP:
+        return false
+    var depth = 0
+    for i in start..k.len():
+        let t = k[i]
+        if t == P_T_EOF or t == P_T_NEWLINE:
+            break
+        if t == P_T_LP or t == P_T_LS:
+            if i > start and t == P_T_LP and depth == 0:
+                return true
+            depth = depth + 1
+        elif t == P_T_RP or t == P_T_RS:
+            if depth == 0:
+                break
+            depth = depth - 1
+        elif t == P_T_COMMA:
+            if depth == 0:
+                break
+            if depth == 1 and first == P_T_LP:
+                return false
+        elif depth == 0 and t >= P_T_PLUS and t <= P_T_PERCENT:
+            return true
+    return first == P_T_LP
+
+@noarc
+fn p_ty_args(k: Vec[Int], mut n: Vec[Int], id: Int, close: Int):
+    if p_eat(k, n, close):
+        if close == P_T_RS or n[id] == P_VARIANT:
+            p_fault(n)
+    else:
+        loop:
+            if close == P_T_RS and p_const_arg(k, n[0]):
+                let arg = p_begin(n, P_TYPE)
+                p_link(n, arg, p_expr(k, n, 0))
+                p_link(n, id, p_end(n, arg))
+            else:
+                p_link(n, id, p_type(k, n))
+            if not p_eat(k, n, P_T_COMMA):
+                break
+        p_need(k, n, close)
+
+@noarc
+fn p_type(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let id = p_begin(n, P_TYPE)
+    if not p_enter(n):
+        return id
+    if p_eat(k, n, P_T_REF):
+        n[id + 6] = 1
+        if p_eat(k, n, P_T_MUT) or p_eat(k, n, P_T_VAR):
+            n[id + 6] = 2
+        if p_eat(k, n, P_T_LS):
+            p_name(k, n)
+            p_need(k, n, P_T_RS)
+    elif p_at(k, n[0]) == P_T_MUT and p_is_name(p_at(k, n[0] + 1)):
+        n[id + 6] = 2
+        n[0] = n[0] + 1
+    n[id + 3] = n[0]
+    if p_eat(k, n, P_T_FN):
+        p_need(k, n, P_T_LP)
+        p_ty_args(k, n, id, P_T_RP)
+        p_need(k, n, P_T_ARROW)
+        p_link(n, id, p_type(k, n))
+    elif p_eat(k, n, P_T_LP):
+        p_ty_args(k, n, id, P_T_RP)
+        if n[id + 4] == n[id + 7]:
+            p_fault(n)
+    else:
+        p_name(k, n)
+        while p_eat(k, n, P_T_DOT):
+            p_name(k, n)
+        if p_eat(k, n, P_T_LS):
+            p_ty_args(k, n, id, P_T_RS)
+    return p_leave(n, p_end(n, id))
+
+@noarc
+fn p_generics(k: Vec[Int], mut n: Vec[Int], owner: Int):
+    if p_eat(k, n, P_T_LS):
+        loop:
+            let id = p_begin(n, P_GENERIC)
+            let fixed = p_eat(k, n, P_T_CONST)
+            let name = p_name(k, n)
+            n[id + 3] = name
+            if fixed:
+                n[id + 6] = 1
+                p_need(k, n, P_T_COLON)
+                p_link(n, id, p_type(k, n))
+            p_link(n, owner, p_end(n, id))
+            if not p_eat(k, n, P_T_COMMA):
+                break
+        p_need(k, n, P_T_RS)
+
+@noarc
+fn p_bounds(k: Vec[Int], mut n: Vec[Int], owner: Int):
+    if p_eat(k, n, P_T_WHERE):
+        loop:
+            let bound = p_begin(n, P_BOUND)
+            p_name(k, n)
+            p_need(k, n, P_T_COLON)
+            p_link(n, bound, p_type(k, n))
+            while p_eat(k, n, P_T_PLUS):
+                p_link(n, bound, p_type(k, n))
+            p_link(n, owner, p_end(n, bound))
+            if not p_eat(k, n, P_T_COMMA):
+                break
+
+@noarc
+fn p_params(k: Vec[Int], mut n: Vec[Int], owner: Int, method: Bool):
+    p_need(k, n, P_T_LP)
+    if p_eat(k, n, P_T_RP):
+        return
+    var first = true
+    loop:
+        let id = p_begin(n, P_PARAM)
+        if p_eat(k, n, P_T_MOVE):
+            n[id + 6] = 3
+        elif p_eat(k, n, P_T_REF):
+            n[id + 6] = 1
+            if p_eat(k, n, P_T_VAR) or (p_is_name(p_at(k, n[0] + 1)) and p_eat(k, n, P_T_MUT)):
+                n[id + 6] = 2
+        elif (p_at(k, n[0]) == P_T_MUT and p_is_name(p_at(k, n[0] + 1))) or (p_at(k, n[0]) == P_T_VAR and p_at(k, n[0] + 1) == P_T_SELF):
+            n[0] = n[0] + 1
+            n[id + 6] = 2
+        let name = p_name(k, n)
+        n[id + 3] = name
+        if p_at(k, name) == P_T_SELF:
+            if not method or not first:
+                p_fault(n)
+        elif p_eat(k, n, P_T_COLON):
+            let ty = p_type(k, n)
+            if n[ty + 6] != 0:
+                if n[id + 6] != 0:
+                    p_fault(n)
+                n[id + 6] = n[ty + 6]
+            p_link(n, id, ty)
+        elif n[owner] == P_FN:
+            p_fault(n)
+        if p_eat(k, n, P_T_EQ):
+            p_link(n, id, p_expr(k, n, 0))
+        p_link(n, owner, p_end(n, id))
+        first = false
+        if not p_eat(k, n, P_T_COMMA):
+            break
+    p_need(k, n, P_T_RP)
+
+# Pratt powers: pipeline, or, and, not, comparison, range, sum, product,
+# prefix. Postfix operators are consumed before entering the infix loop.
+@noarc
+fn p_power(t: Int) -> Int:
+    if t == P_T_PIPE:
+        return 0
+    if t == P_T_OR:
+        return 1
+    if t == P_T_AND:
+        return 2
+    if t == P_T_IS or (t >= P_T_EQ_EQ and t <= P_T_GE):
+        return 4
+    if t == P_T_RANGE or t == P_T_RANGE_EQ:
+        return 5
+    if t == P_T_PLUS or t == P_T_MINUS:
+        return 6
+    if t == P_T_STAR or t == P_T_SLASH or t == P_T_PERCENT:
+        return 7
+    return -1
+
+@noarc
+fn p_values(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let first = p_expr(k, n, 0)
+    if p_at(k, n[0]) != P_T_COMMA:
+        return first
+    let result = p_wrap(n, P_TUPLE, first)
+    while p_eat(k, n, P_T_COMMA):
+        p_link(n, result, p_expr(k, n, 0))
+    return p_end(n, result)
+
+@noarc
+fn p_collection(k: Vec[Int], mut n: Vec[Int], dictionary: Bool) -> Int:
+    let id = p_begin(n, P_LIST)
+    var close = P_T_RS
+    if dictionary:
+        n[id] = P_DICT
+        close = P_T_RB
+    n[0] = n[0] + 1
+    if p_eat(k, n, close):
+        return p_end(n, id)
+    var first = true
+    loop:
+        let item = p_expr(k, n, 0)
+        if dictionary:
+            let pair = p_wrap(n, P_PAIR, item)
+            p_need(k, n, P_T_COLON)
+            p_link(n, pair, p_expr(k, n, 0))
+            p_link(n, id, p_end(n, pair))
+        else:
+            p_link(n, id, item)
+        if first and p_eat(k, n, P_T_FOR):
+            n[id] = P_COMPREHENSION
+            p_link(n, id, p_iteration(k, n))
+            p_need(k, n, P_T_IN)
+            p_link(n, id, p_expr(k, n, 0))
+            if p_eat(k, n, P_T_IF):
+                p_link(n, id, p_expr(k, n, 0))
+            break
+        if not p_eat(k, n, P_T_COMMA):
+            break
+        first = false
+    p_need(k, n, close)
+    return p_end(n, id)
+
+@noarc
+fn p_atom(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let start = n[0]
+    let t = p_at(k, start)
+    if p_is_name(t):
+        if t == P_T_SELF_TYPE or (t == P_T_SUPER and p_at(k, start + 1) != P_T_DOT):
+            p_fault(n)
+        return p_leaf(n, P_NAME)
+    if p_literal(t):
+        return p_leaf(n, P_LITERAL)
+    if t == P_T_LP:
+        let id = p_begin(n, P_GROUP)
+        n[0] = start + 1
+        if p_at(k, n[0]) == P_T_RP:
+            n[id] = P_LITERAL
+        else:
+            p_link(n, id, p_expr(k, n, 0))
+            while p_eat(k, n, P_T_COMMA):
+                n[id] = P_TUPLE
+                p_link(n, id, p_expr(k, n, 0))
+        p_need(k, n, P_T_RP)
+        return p_end(n, id)
+    if t == P_T_LS or t == P_T_LB:
+        return p_collection(k, n, t == P_T_LB)
+    if t == P_T_F_START:
+        let id = p_begin(n, P_FSTRING)
+        n[0] = start + 1
+        loop:
+            if p_at(k, n[0]) == P_T_F_TEXT:
+                p_link(n, id, p_leaf(n, P_LITERAL))
+            elif p_eat(k, n, P_T_INTERP_START):
+                p_link(n, id, p_expr(k, n, 0))
+                p_need(k, n, P_T_INTERP_END)
+            else:
+                break
+        p_need(k, n, P_T_F_END)
+        return p_end(n, id)
+    p_fault(n)
+    return p_begin(n, P_LITERAL)
+
+@noarc
+fn p_args(k: Vec[Int], mut n: Vec[Int], id: Int):
+    p_need(k, n, P_T_LP)
+    if p_eat(k, n, P_T_RP):
+        return
+    loop:
+        let pos = n[0]
+        if p_is_name(p_at(k, pos)) and p_at(k, pos + 1) == P_T_COLON:
+            let arg = p_begin(n, P_ARG)
+            n[0] = pos + 2
+            p_link(n, arg, p_expr(k, n, 0))
+            p_link(n, id, p_end(n, arg))
+        else:
+            p_link(n, id, p_expr(k, n, 0))
+        if not p_eat(k, n, P_T_COMMA):
+            break
+    p_need(k, n, P_T_RP)
+
+@noarc
+fn p_bracket(k: Vec[Int], mut n: Vec[Int], base: Int) -> Int:
+    let id = p_wrap(n, P_INDEX, base)
+    let pos = n[0]
+    n[0] = pos + 1
+    if p_specializes(k, pos, n[base] == P_NAME):
+        n[id] = P_SPECIALIZE
+        p_ty_args(k, n, id, P_T_RS)
+        return p_end(n, id)
+    if p_at(k, n[0]) != P_T_COLON:
+        p_link(n, id, p_expr(k, n, 0))
+    else:
+        n[id + 6] = 1
+    if p_eat(k, n, P_T_COLON):
+        n[id] = P_SLICE
+        if p_at(k, n[0]) != P_T_RS:
+            p_link(n, id, p_expr(k, n, 0))
+    p_need(k, n, P_T_RS)
+    return p_end(n, id)
+
+@noarc
+fn p_postfix(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    var left = p_atom(k, n)
+    var suffixes = 0
+    while n[2] == 0:
+        let t = p_at(k, n[0])
+        if t == P_T_LS:
+            left = p_bracket(k, n, left)
+        elif t == P_T_LP or t == P_T_BANG:
+            let id = p_wrap(n, P_CALL, left)
+            if p_eat(k, n, P_T_BANG):
+                if n[left] != P_NAME:
+                    p_fault(n)
+                n[id] = P_MACRO_CALL
+            p_args(k, n, id)
+            left = p_end(n, id)
+        elif t == P_T_DOT:
+            let id = p_wrap(n, P_MEMBER, left)
+            n[0] = n[0] + 1
+            let member = p_name(k, n)
+            n[id + 3] = member
+            left = p_end(n, id)
+        elif t == P_T_QUESTION:
+            let id = p_wrap(n, P_PROPAGATE, left)
+            n[0] = n[0] + 1
+            left = p_end(n, id)
+        else:
+            break
+        suffixes = suffixes + 1
+        if suffixes >= 256:
+            p_fault(n)
+    return left
+
+@noarc
+fn p_prefix(k: Vec[Int], mut n: Vec[Int], minimum: Int) -> Int:
+    let start = n[0]
+    let t = p_at(k, start)
+    let next = p_at(k, start + 1)
+    if minimum == 0 and (t == P_T_LAMBDA or (t == P_T_MOVE and next == P_T_LAMBDA)):
+        let id = p_begin(n, P_LAMBDA)
+        if p_eat(k, n, P_T_MOVE):
+            n[id + 6] = 1
+            n[id + 3] = n[0]
+        p_need(k, n, P_T_LAMBDA)
+        p_params(k, n, id, false)
+        p_need(k, n, P_T_FAT_ARROW)
+        p_link(n, id, p_expr(k, n, 0))
+        return p_end(n, id)
+    let spawn_prefix = t == P_T_SPAWN and next != P_T_LP and next != P_T_LS
+    let mutable = t == P_T_MUT and p_is_name(next)
+    if t == P_T_PLUS or t == P_T_MINUS or t == P_T_NOT or t == P_T_AWAIT or t == P_T_MOVE or t == P_T_REF or spawn_prefix or mutable:
+        let op = p_begin(n, P_UNARY)
+        n[0] = start + 1
+        if t == P_T_MOVE:
+            let value = p_begin(n, P_NAME)
+            p_name(k, n)
+            p_link(n, op, p_end(n, value))
+            return p_end(n, op)
+        var power = 8
+        if t == P_T_NOT:
+            power = 3
+            if minimum > power:
+                p_fault(n)
+        if t == P_T_REF and (next == P_T_VAR or next == P_T_MUT):
+            n[0] = start + 2
+            n[op + 6] = 2
+        p_link(n, op, p_expr(k, n, power))
+        return p_end(n, op)
+    return p_postfix(k, n)
+
+### A pipeline accepts a path, optional type arguments, a call and a single ?.
+### Deliberately keep these as ordinary member/call nodes for name resolution.
+@noarc
+fn p_pipe_stage(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    var target = p_begin(n, P_NAME)
+    p_name(k, n)
+    p_end(n, target)
+    while p_at(k, n[0]) == P_T_DOT:
+        target = p_wrap(n, P_MEMBER, target)
+        n[0] = n[0] + 1
+        let name = p_name(k, n)
+        n[target + 3] = name
+        p_end(n, target)
+    if p_at(k, n[0]) == P_T_LS:
+        target = p_wrap(n, P_SPECIALIZE, target)
+        n[0] = n[0] + 1
+        p_ty_args(k, n, target, P_T_RS)
+        p_end(n, target)
+    if p_at(k, n[0]) == P_T_LP:
+        target = p_wrap(n, P_CALL, target)
+        p_args(k, n, target)
+        p_end(n, target)
+    if p_at(k, n[0]) == P_T_QUESTION:
+        target = p_wrap(n, P_PROPAGATE, target)
+        n[0] = n[0] + 1
+    return p_end(n, target)
+
+@noarc
+fn p_expr(k: Vec[Int], mut n: Vec[Int], minimum: Int) -> Int:
+    if not p_enter(n):
+        return p_begin(n, P_LITERAL)
+    var left = p_prefix(k, n, minimum)
+    var compared = false
+    var height = 1
+    while n[2] == 0:
+        let rank = p_power(p_at(k, n[0]))
+        if rank < minimum:
+            break
+        if height >= 256 or (rank == 4 and compared):
+            p_fault(n)
+            break
+        if rank == 5 and n[left] == P_BINARY and p_power(k[n[left + 3]]) == 5:
+            p_fault(n)
+            break
+        if rank == 4:
+            compared = true
+        let id = p_wrap(n, P_BINARY, left)
+        n[0] = n[0] + 1
+        if rank == 0:
+            p_link(n, id, p_pipe_stage(k, n))
+            if p_power(p_at(k, n[0])) > 0:
+                p_fault(n)
+        else:
+            p_link(n, id, p_expr(k, n, rank + 1))
+        left = p_end(n, id)
+        height = height + 1
+    return p_leave(n, left)
+
+@noarc
+fn p_block(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let block = p_begin(n, P_BLOCK)
+    p_suite(k, n, block, P_BLOCK)
+    return p_end(n, block)
+
+@noarc
+fn p_result(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    if p_at(k, n[0]) == P_T_COMPTIME and p_at(k, n[0] + 1) == P_T_COLON:
+        let id = p_begin(n, P_COMPTIME)
+        n[0] = n[0] + 1
+        p_link(n, id, p_block(k, n))
+        return p_end(n, id)
+    return p_values(k, n)
+
+@noarc
+fn p_finish_line(k: Vec[Int], mut n: Vec[Int], id: Int) -> Int:
+    p_end(n, id)
+    if n[2] == 0:
+        p_need(k, n, P_T_NEWLINE)
+    return id
+
+@noarc
+fn p_valid_place(n: Vec[Int], id: Int, binding: Bool) -> Bool:
+    var place = id
+    while n[place] == P_GROUP and not binding:
+        place = n[place + 4]
+    let tag = n[place]
+    return tag == P_NAME or (not binding and (tag == P_MEMBER or tag == P_INDEX))
+
+@noarc
+fn p_targets(mut n: Vec[Int], id: Int, binding: Bool):
+    if n[id] == P_TUPLE:
+        var part = n[id + 4]
+        while part != 0:
+            if not p_valid_place(n, part, binding):
+                p_fault(n)
+            part = n[part + 5]
+    elif binding or not p_valid_place(n, id, false):
+        p_fault(n)
+
+@noarc
+fn p_binding(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let start = n[0]
+    let keyword = k[start]
+    n[0] = start + 1
+    let target = n[0]
+    let id = p_node(n, P_BIND, start, target)
+    n[id + 6] = keyword
+    if p_at(k, target) == P_T_LP or p_at(k, target + 1) == P_T_COMMA:
+        n[id] = P_ASSIGN
+        let places = p_values(k, n)
+        p_targets(n, places, true)
+        p_link(n, id, places)
+        n[id + 3] = n[0]
+    else:
+        p_name(k, n)
+        if p_eat(k, n, P_T_COLON):
+            p_link(n, id, p_type(k, n))
+        elif keyword == P_T_CONST or keyword == P_T_STATIC:
+            p_fault(n)
+    p_need(k, n, P_T_EQ)
+    let value = p_result(k, n)
+    p_link(n, id, value)
+    if n[value] == P_COMPTIME:
+        return p_end(n, id)
+    return p_finish_line(k, n, id)
+
+@noarc
+fn p_simple(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let t = p_at(k, n[0])
+    if t == P_T_RETURN or t == P_T_YIELD or t == P_T_RAISE or t == P_T_BREAK or t == P_T_CONTINUE:
+        let id = p_leaf(n, P_RETURN)
+        if t == P_T_YIELD:
+            n[id] = P_YIELD
+        elif t == P_T_RAISE:
+            n[id] = P_RAISE
+        elif t == P_T_BREAK:
+            n[id] = P_BREAK
+        elif t == P_T_CONTINUE:
+            n[id] = P_CONTINUE
+        if t == P_T_YIELD or t == P_T_RAISE or (t == P_T_RETURN and p_at(k, n[0]) != P_T_NEWLINE):
+            let value = p_result(k, n)
+            p_link(n, id, value)
+            if n[value] == P_COMPTIME:
+                return p_end(n, id)
+        return p_finish_line(k, n, id)
+    let id = p_begin(n, P_EXPRESSION)
+    let lhs = p_values(k, n)
+    p_link(n, id, lhs)
+    if p_at(k, n[0]) == P_T_EQ:
+        p_targets(n, lhs, false)
+        n[id] = P_ASSIGN
+        n[id + 3] = n[0]
+        n[0] = n[0] + 1
+        let rhs = p_result(k, n)
+        p_link(n, id, rhs)
+        if n[rhs] == P_COMPTIME:
+            return p_end(n, id)
+    elif n[lhs] == P_TUPLE and p_at(k, n[lhs + 3]) == P_T_COMMA:
+        p_fault(n)
+    return p_finish_line(k, n, id)
+
+@noarc
+fn p_path(n: Vec[Int], id: Int) -> Bool:
+    var head = id
+    while n[head] == P_MEMBER:
+        head = n[head + 4]
+    return n[head] == P_NAME
+
+@noarc
+fn p_pattern(n: Vec[Int], id: Int) -> Bool:
+    if n[id] == P_LITERAL or p_path(n, id):
+        return true
+    var field = n[id + 4]
+    if n[id] == P_CALL and p_path(n, field):
+        field = n[field + 5]
+    elif n[id] != P_TUPLE:
+        return false
+    if field == 0:
+        return false
+    while field != 0:
+        if not p_pattern(n, field):
+            return false
+        field = n[field + 5]
+    return true
+
+@noarc
+fn p_iteration(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let target = p_values(k, n)
+    if n[2] == 0 and not p_pattern(n, target):
+        p_fault(n)
+    return target
+
+@noarc
+fn p_cond(k: Vec[Int], mut n: Vec[Int], tag: Int) -> Int:
+    let id = p_leaf(n, tag)
+    let cond = p_expr(k, n, 0)
+    if n[2] == 0 and (tag == P_CASE or tag == P_CATCH) and not p_pattern(n, cond):
+        p_fault(n)
+    p_link(n, id, cond)
+    if tag == P_CASE and p_eat(k, n, P_T_IF):
+        p_link(n, id, p_expr(k, n, 0))
+    p_link(n, id, p_block(k, n))
+    return p_end(n, id)
+
+@noarc
+fn p_statement(k: Vec[Int], mut n: Vec[Int], owner: Int) -> Int:
+    let start = n[0]
+    let t = p_at(k, start)
+    let next = p_at(k, start + 1)
+    if owner == P_MATCH:
+        if t != P_T_CASE:
+            p_fault(n)
+            return p_begin(n, P_CASE)
+        return p_cond(k, n, P_CASE)
+    if t == P_T_IF:
+        let id = p_cond(k, n, P_IF)
+        while p_at(k, n[0]) == P_T_ELIF:
+            p_link(n, id, p_cond(k, n, P_ELIF))
+        if p_at(k, n[0]) == P_T_ELSE:
+            let branch = p_leaf(n, P_ELSE)
+            p_link(n, branch, p_block(k, n))
+            p_link(n, id, p_end(n, branch))
+        return p_end(n, id)
+    if t == P_T_WHILE:
+        return p_cond(k, n, P_WHILE)
+    if t == P_T_FOR:
+        let id = p_leaf(n, P_FOR)
+        p_link(n, id, p_iteration(k, n))
+        p_need(k, n, P_T_IN)
+        p_link(n, id, p_expr(k, n, 0))
+        p_link(n, id, p_block(k, n))
+        return p_end(n, id)
+    if t == P_T_MATCH:
+        let id = p_leaf(n, P_MATCH)
+        p_link(n, id, p_expr(k, n, 0))
+        p_suite(k, n, id, P_MATCH)
+        return p_end(n, id)
+    if t == P_T_TRY:
+        let id = p_leaf(n, P_TRY)
+        p_link(n, id, p_block(k, n))
+        if p_at(k, n[0]) != P_T_CATCH:
+            p_fault(n)
+        var first = true
+        while p_at(k, n[0]) == P_T_CATCH:
+            let look = p_at(k, n[0] + 1)
+            if not first and (look == P_T_EQ or look == P_T_LP or look == P_T_DOT or look == P_T_LS or look == P_T_NEWLINE or look == P_T_QUESTION or look == P_T_PIPE):
+                break
+            p_link(n, id, p_cond(k, n, P_CATCH))
+            first = false
+        return p_end(n, id)
+    if t == P_T_LOOP or t == P_T_DEFER or t == P_T_UNSAFE or (t == P_T_COMPTIME and next == P_T_COLON) or (t == P_T_REGION and p_is_name(next)):
+        let id = p_leaf(n, P_LOOP)
+        if t == P_T_DEFER:
+            n[id] = P_DEFER
+        elif t == P_T_UNSAFE:
+            n[id] = P_UNSAFE
+        elif t == P_T_COMPTIME:
+            n[id] = P_COMPTIME
+        elif t == P_T_REGION:
+            n[id] = P_REGION
+            let name = p_name(k, n)
+            n[id + 3] = name
+        p_link(n, id, p_block(k, n))
+        return p_end(n, id)
+    return p_simple(k, n)
+
+@noarc
+# mode 0 requires a body, mode 1 allows a forward, mode 2 is signature-only.
+fn p_function(k: Vec[Int], mut n: Vec[Int], flags: Int, mode: Int, owner: Int) -> Int:
+    let start = n[0]
+    p_need(k, n, P_T_FN)
+    let name = p_name(k, n)
+    let id = p_node(n, P_FN, start, name)
+    n[id + 6] = flags
+    p_generics(k, n, id)
+    p_params(k, n, id, owner == P_IMPL or owner == P_TRAIT)
+    if p_eat(k, n, P_T_ARROW):
+        var result = p_type(k, n)
+        if p_at(k, n[0]) == P_T_COMMA:
+            result = p_wrap(n, P_TYPE, result)
+            while p_eat(k, n, P_T_COMMA):
+                p_link(n, result, p_type(k, n))
+            p_end(n, result)
+        p_link(n, id, result)
+    p_bounds(k, n, id)
+    if mode == 2 or (mode == 1 and p_at(k, n[0]) == P_T_NEWLINE):
+        return p_finish_line(k, n, id)
+    p_link(n, id, p_block(k, n))
+    return p_end(n, id)
+
+@noarc
+fn p_declaration(k: Vec[Int], mut n: Vec[Int], flags: Int) -> Int:
+    let start = n[0]
+    let keyword = k[start]
+    n[0] = start + 1
+    let id = p_node(n, P_STRUCT + keyword - P_T_STRUCT, start, start + 1)
+    n[id + 6] = flags
+    if keyword == P_T_IMPL:
+        p_generics(k, n, id)
+        var target = p_type(k, n)
+        p_link(n, id, target)
+        if p_eat(k, n, P_T_FOR):
+            target = p_type(k, n)
+            p_link(n, id, target)
+        n[id + 3] = n[target + 3]
+    else:
+        p_name(k, n)
+        p_generics(k, n, id)
+    if keyword == P_T_TYPE:
+        p_need(k, n, P_T_EQ)
+        p_link(n, id, p_type(k, n))
+        return p_finish_line(k, n, id)
+    p_bounds(k, n, id)
+    if start >= n[6] and keyword != P_T_IMPL and p_at(k, n[0]) == P_T_NEWLINE:
+        return p_finish_line(k, n, id)
+    let owner = n[id]
+    p_suite(k, n, id, owner)
+    return p_end(n, id)
+
+@noarc
+fn p_import(k: Vec[Int], mut n: Vec[Int]) -> Int:
+    let start = n[0]
+    let t = k[start]
+    let id = p_leaf(n, P_IMPORT)
+    n[id + 3] = n[0]
+    if t == P_T_INCLUDE:
+        n[id] = P_INCLUDE
+        if not p_eat(k, n, P_T_INCLUDE_PATH):
+            p_need(k, n, P_T_STRING)
+    elif t == P_T_MOD:
+        n[id] = P_MOD
+        p_name(k, n)
+    else:
+        p_name(k, n)
+        while p_eat(k, n, P_T_DOT):
+            p_name(k, n)
+        if t == P_T_FROM:
+            p_need(k, n, P_T_IMPORT)
+            loop:
+                p_name(k, n)
+                if p_eat(k, n, P_T_AS):
+                    p_name(k, n)
+                if not p_eat(k, n, P_T_COMMA):
+                    break
+        elif p_eat(k, n, P_T_AS):
+            p_name(k, n)
+    return p_finish_line(k, n, id)
+
+@noarc
+fn p_item(k: Vec[Int], mut n: Vec[Int], owner: Int) -> Int:
+    let start = n[0]
+    var flags = n[3]
+    var noarc = false
+    var mode = 0
+    if owner == P_TRAIT:
+        mode = 2
+    elif n[0] >= n[6] and (owner == P_MODULE or owner == P_IMPL):
+        mode = 1
+    while p_eat(k, n, P_T_AT):
+        let deco = p_name(k, n)
+        let kind = p_at(k, deco)
+        if kind == P_T_EXTERN:
+            mode = 2
+        elif kind == P_T_IDENT and owner == P_IMPL:
+            # Method decorators include the bodyless SIMD intrinsics.
+            mode = 1
+        elif kind == P_T_COMPTIME:
+            if flags / 4 % 2 == 1:
+                p_fault(n)
+            flags = flags + 4
+        if kind == P_T_NOARC:
+            if noarc or (owner != P_MODULE and owner != P_IMPL):
+                p_fault(n)
+            noarc = true
+            if flags < 8:
+                flags = flags + 8
+        if p_at(k, n[0]) == P_T_LP:
+            let end = p_skip_group(k, n[0])
+            n[0] = end
+        if kind == P_T_NOARC and p_at(k, n[0]) == P_T_MODULE:
+            if owner != P_MODULE or start != n[7]:
+                p_fault(n)
+            n[3] = 8
+            let id = p_leaf(n, P_MOD)
+            n[id + 6] = 8
+            return p_finish_line(k, n, id)
+        p_eat(k, n, P_T_NEWLINE)
+    if p_eat(k, n, P_T_PUB):
+        flags = flags + 1
+    let pos = n[0]
+    let t = p_at(k, pos)
+    let next = p_at(k, pos + 1)
+    if noarc and t != P_T_FN and t != P_T_MOD and t != P_T_ASYNC and t != P_T_COMPTIME:
+        p_fault(n)
+    if flags % 2 == 1 and (owner == P_BLOCK or owner == P_TRAIT or owner == P_ENUM or t == P_T_IMPL or t == P_T_IMPORT or t == P_T_FROM or t == P_T_INCLUDE):
+        p_fault(n)
+    if owner == P_STRUCT or owner == P_CLASS or owner == P_ENUM:
+        let id = p_begin(n, P_FIELD)
+        p_name(k, n)
+        n[id + 6] = flags
+        if owner == P_ENUM:
+            n[id] = P_VARIANT
+            if p_eat(k, n, P_T_LP):
+                p_ty_args(k, n, id, P_T_RP)
+        else:
+            p_need(k, n, P_T_COLON)
+            p_link(n, id, p_type(k, n))
+        return p_finish_line(k, n, id)
+    if owner == P_MATCH:
+        return p_statement(k, n, owner)
+    if t == P_T_FN:
+        return p_function(k, n, flags, mode, owner)
+    if t == P_T_ASYNC and next == P_T_FN:
+        n[0] = pos + 1
+        return p_function(k, n, flags + 2, mode, owner)
+    if owner == P_TRAIT:
+        p_fault(n)
+        return p_begin(n, P_FN)
+    if t == P_T_COMPTIME and (next == P_T_FN or next == P_T_PUB):
+        if flags / 4 % 2 == 1:
+            p_fault(n)
+        n[0] = pos + 1
+        if p_eat(k, n, P_T_PUB):
+            flags = flags + 1
+        return p_function(k, n, flags + 4, mode, owner)
+    if owner == P_IMPL:
+        p_fault(n)
+        return p_begin(n, P_FN)
+    if owner == P_BLOCK and (t == P_T_LET or t == P_T_VAR):
+        return p_binding(k, n)
+    if owner == P_MODULE:
+        if t == P_T_EXTERN and next == P_T_STRING:
+            n[0] = pos + 2
+            return p_function(k, n, flags + 16, 2, owner)
+        if t == P_T_CONST or t == P_T_STATIC:
+            return p_binding(k, n)
+        if t == P_T_COMPTIME and next == P_T_COLON:
+            return p_statement(k, n, owner)
+        if t == P_T_IMPORT or t == P_T_FROM or t == P_T_MOD or t == P_T_INCLUDE:
+            return p_import(k, n)
+        if t >= P_T_STRUCT and t <= P_T_TYPE:
+            return p_declaration(k, n, flags)
+        if t == P_T_MACRO:
+            let id = p_leaf(n, P_MACRO)
+            let name = p_name(k, n)
+            n[id + 3] = name
+            p_params(k, n, id, false)
+            if p_eat(k, n, P_T_EQ) or p_eat(k, n, P_T_FAT_ARROW):
+                p_link(n, id, p_values(k, n))
+                return p_finish_line(k, n, id)
+            p_link(n, id, p_block(k, n))
+            return p_end(n, id)
+        p_fault(n)
+        return p_begin(n, P_EXPRESSION)
+    return p_statement(k, n, owner)
+
+# An unmatched suite is skipped as a unit. Never consume the dedent belonging
+# to an enclosing statement, and never rescan the same invalid token.
+@noarc
+fn p_recover(k: Vec[Int], mut n: Vec[Int]):
+    var pos = n[0]
+    var nested = 0
+    while pos < k.len():
+        let t = k[pos]
+        if t == P_T_EOF:
+            break
+        if t == P_T_DEDENT:
+            if nested == 0:
+                break
+            nested = nested - 1
+            if nested == 0:
+                pos = pos + 1
+                break
+        elif t == P_T_INDENT:
+            nested = nested + 1
+        elif t == P_T_NEWLINE and nested == 0 and p_at(k, pos + 1) != P_T_INDENT:
+            pos = pos + 1
+            break
+        pos = pos + 1
+    n[0] = pos
+    n[2] = 0
+
+@noarc
+fn p_lines(k: Vec[Int], mut n: Vec[Int], id: Int, owner: Int):
+    loop:
+        let start = n[0]
+        let t = p_at(k, start)
+        if t == P_T_EOF or (owner != P_MODULE and t == P_T_DEDENT):
+            break
+        if t == P_T_NEWLINE or t == P_T_DOC:
+            n[0] = start + 1
+            continue
+        if owner == P_MODULE and n[id + 4] == 0:
+            n[7] = start
+        let item = p_item(k, n, owner)
+        if n[2] == 0 and n[0] > start:
+            p_link(n, id, item)
+        else:
+            p_fault(n)
+            p_recover(k, n)
+            if n[0] == start:
+                n[0] = start + 1
+
+@noarc
+fn p_suite(k: Vec[Int], mut n: Vec[Int], owner: Int, tag: Int):
+    if n[2] != 0 or not p_enter(n):
+        return
+    p_need(k, n, P_T_COLON)
+    p_need(k, n, P_T_NEWLINE)
+    # A doc comment alone on a line does not cause an INDENT.
+    while p_at(k, n[0]) == P_T_DOC:
+        n[0] = n[0] + 1
+        p_eat(k, n, P_T_NEWLINE)
+    p_need(k, n, P_T_INDENT)
+    if n[2] == 0:
+        p_lines(k, n, owner, tag)
+        p_need(k, n, P_T_DEDENT)
+    p_leave(n, owner)
+
+@noarc
+fn parse(kinds: Vec[Int], mut nodes: Vec[Int], mut errors: Vec[Int]) -> Int:
+    return parse_unit(kinds, nodes, errors, kinds.len())
+
+@noarc
+fn parse_unit(kinds: Vec[Int], mut nodes: Vec[Int], mut errors: Vec[Int], primary: Int) -> Int:
+    for i in 0..P_WIDTH:
+        nodes.push(0)
+    nodes[6] = primary
+    let root = p_node(nodes, P_MODULE, 0, 0)
+    p_lines(kinds, nodes, root, P_MODULE)
+    p_end(nodes, root)
+    var issue = nodes[4]
+    while issue != 0:
+        errors.push(nodes[issue + 1])
+        issue = nodes[issue + 5]
+    for i in 0..P_WIDTH:
+        nodes[i] = 0
+    return root
+
+# Attribute ids are powers of two. A repeated bit is an error except for cfg.
+const P_ATTR_CFG: Int = 1
+const P_ATTR_EXTERN: Int = 2
+const P_ATTR_NOARC: Int = 4
+const P_ATTR_COMPTIME: Int = 8
+const P_ATTR_INLINE: Int = 16
+const P_ATTR_COLD: Int = 32
+const P_ATTR_TEST: Int = 64
+const P_ATTR_INTRINSIC: Int = 128
+const P_ATTR_BRANCH: Int = 256
+const P_ATTR_EXPORT: Int = 512
+const P_ATTR_KERNEL: Int = 1024
+const P_ATTR_LINK: Int = 2048
+const P_ATTR_REPR: Int = 4096
+@cfg(not(feature = "freestanding"))
+@noarc
+fn p_attribute(name: String) -> Int:
+    match name:
+        case "cfg":
+            return P_ATTR_CFG
+        case "extern":
+            return P_ATTR_EXTERN
+        case "noarc":
+            return P_ATTR_NOARC
+        case "comptime":
+            return P_ATTR_COMPTIME
+        case "inline":
+            return P_ATTR_INLINE
+        case "cold":
+            return P_ATTR_COLD
+        case "test":
+            return P_ATTR_TEST
+        case "intrinsic":
+            return P_ATTR_INTRINSIC
+        case "likely":
+            return P_ATTR_BRANCH
+        case "unlikely":
+            return P_ATTR_BRANCH
+        case "export":
+            return P_ATTR_EXPORT
+        case "kernel":
+            return P_ATTR_KERNEL
+        case "link":
+            return P_ATTR_LINK
+        case "repr":
+            return P_ATTR_REPR
+        case _:
+            return 0
+
+### Return the first unconsumed token or -1. The limit excludes the outer ')'.
+@cfg(not(feature = "freestanding"))
+@noarc
+fn p_predicate(k: Vec[Int], w: Vec[String], start: Int, limit: Int, depth: Int) -> Int:
+    if start + 2 >= limit or depth >= 64:
+        return -1
+    if w[start] == "not" or w[start] == "any" or w[start] == "all":
+        if k[start + 1] != P_T_LP:
+            return -1
+        var pos = p_predicate(k, w, start + 2, limit, depth + 1)
+        if w[start] != "not":
+            while pos >= 0 and pos < limit and k[pos] == P_T_COMMA:
+                pos = p_predicate(k, w, pos + 1, limit, depth + 1)
+        if pos >= 0 and pos < limit and k[pos] == P_T_RP:
+            return pos + 1
+        return -1
+    if k[start + 1] != P_T_EQ or k[start + 2] != P_T_STRING or w[start + 2] == "\"\"":
+        return -1
+    if w[start] == "opt":
+        let opt = start + 2
+        if w[opt] != "\"O0\"" and w[opt] != "\"O1\"" and w[opt] != "\"O2\"" and w[opt] != "\"O3\"":
+            return -1
+    elif w[start] != "os" and w[start] != "arch" and w[start] != "feature":
+        return -1
+    return start + 3
+
+@cfg(not(feature = "freestanding"))
+@noarc
+fn p_attr_args(k: Vec[Int], w: Vec[String], code: Int, start: Int, end: Int) -> Bool:
+    if end == start:
+        return code != P_ATTR_CFG and code != P_ATTR_EXTERN and code != P_ATTR_EXPORT and code != P_ATTR_LINK and code != P_ATTR_REPR
+    if k[end - 1] != P_T_RP:
+        return false
+    if code == P_ATTR_CFG:
+        return p_predicate(k, w, start + 1, end - 1, 0) == end - 1
+    if code == P_ATTR_KERNEL:
+        # (workgroup = [X, Y, Z]) with an optional trailing comma.
+        if end - start != 11 and end - start != 12:
+            return false
+        if w[start + 1] != "workgroup" or k[start + 2] != P_T_EQ or k[start + 3] != P_T_LS:
+            return false
+        for dim in 0..3:
+            let index = start + 4 + dim * 2
+            if k[index] != P_T_INTEGER or (dim > 0 and k[index - 1] != P_T_COMMA):
+                return false
+        return k[end - 2] == P_T_RS and (end - start == 11 or k[end - 3] == P_T_COMMA)
+    if end - start != 3:
+        return false
+    let arg = start + 1
+    if code == P_ATTR_INLINE:
+        return w[arg] == "always" or w[arg] == "never"
+    if code == P_ATTR_REPR:
+        return w[arg] == "C"
+    if code == P_ATTR_EXTERN or code == P_ATTR_EXPORT or code == P_ATTR_LINK:
+        return (k[arg] == P_T_STRING or (code == P_ATTR_LINK and k[arg] == P_T_RAW_STRING)) and w[arg] != "\"\""
+    return false
+
+@cfg(not(feature = "freestanding"))
+@noarc
+fn p_attr_target(k: Vec[Int], pos: Int, seen: Int) -> Bool:
+    var i = pos
+    if p_at(k, i) == P_T_PUB:
+        i = i + 1
+    let t = p_at(k, i)
+    if seen == 0:
+        return true
+    if seen == P_ATTR_REPR:
+        return t == P_T_STRUCT or t == P_T_ENUM
+    if seen == P_ATTR_LINK:
+        return t == P_T_EXTERN
+    if seen == P_ATTR_BRANCH:
+        return t == P_T_IF or t == P_T_WHILE
+    if seen == P_ATTR_NOARC and (t == P_T_MOD or t == P_T_MODULE):
+        return true
+    if seen / P_ATTR_EXTERN % 2 == 1 or seen / P_ATTR_INTRINSIC % 2 == 1 or seen / P_ATTR_KERNEL % 2 == 1:
+        return t == P_T_FN and (seen == P_ATTR_EXTERN or seen == P_ATTR_INTRINSIC or seen == P_ATTR_KERNEL or seen == P_ATTR_KERNEL + P_ATTR_NOARC)
+    if seen >= P_ATTR_LINK or seen / P_ATTR_BRANCH % 2 == 1:
+        return false
+    return t == P_T_FN or t == P_T_ASYNC or t == P_T_COMPTIME
+
+@cfg(not(feature = "freestanding"))
+@noarc
+fn p_decorators(k: Vec[Int], w: Vec[String], mut errors: Vec[Int]):
+    var pos = 0
+    while pos < k.len():
+        if k[pos] != P_T_AT:
+            if k[pos] == P_T_EXTERN and p_at(k, pos + 1) == P_T_STRING and w[pos + 1] != "\"C\"":
+                errors.push(pos + 1)
+            pos = pos + 1
+            continue
+        let first = pos + 1
+        var seen = 0
+        while p_at(k, pos) == P_T_AT:
+            let at = pos + 1
+            let code = p_attribute(w[at])
+            if code == 0:
+                errors.push(at)
+            elif code != P_ATTR_CFG:
+                if seen / code % 2 == 1:
+                    errors.push(at)
+                else:
+                    seen = seen + code
+            pos = pos + 2
+            let args = pos
+            if p_at(k, pos) == P_T_LP:
+                pos = p_skip_group(k, pos)
+            if code != 0 and not p_attr_args(k, w, code, args, pos):
+                errors.push(at)
+            if p_at(k, pos) == P_T_NEWLINE:
+                pos = pos + 1
+        if not p_attr_target(k, pos, seen):
+            errors.push(first)
+
+@cfg(not(feature = "freestanding"))
+@noarc
+fn parse_source(kinds: Vec[Int], words: Vec[String], mut nodes: Vec[Int], mut errors: Vec[Int], primary: Int) -> Int:
+    let root = parse_unit(kinds, nodes, errors, primary)
+    if errors.len() == 0:
+        p_decorators(kinds, words, errors)
+    return root

@@ -1,0 +1,14 @@
+# Import-free @game uses the same engine and slide syntax as std.game.audio.
+@game(title: "VeloPlay / Audio", width: 420, height: 200, fps: 60)
+fn init():
+    audio.master_volume = 0.25
+    audio.music_volume = 0.5
+    sfx.play_melody("C4 E4 G4 C5", bpm: 140, wave: Wave.Triangle)
+    Synth.square(freq: 440 -> 880, dur: 0.15).env(0.01, 0.14).play()
+
+fn draw(g: Canvas):
+    g.clear_color(Color.Navy)
+    g.text("合成器   /   VeloPlay", 210.0, 67.0, 28.0, align: Align.Center)
+    if time.elapsed() > 0.6:
+        println("synth ok")
+        std.game.request_close()

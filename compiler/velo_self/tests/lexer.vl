@@ -1,0 +1,65 @@
+include <lexer.vlh>
+include <span.vlh>
+from std.test import assert_eq, assert_true
+
+@test
+fn keywords_and_context():
+    let words = "let var const static if elif else match for in while loop break continue return defer fn await spawn yield lambda struct class enum trait impl type self Self super import from pub mod try raise unsafe ref move true false none and or not is"
+    let t = lex(words)
+    assert_eq(t.errors.len(), 0)
+    for i in 0..46:
+        assert_eq(t.kinds[i], 100 + i)
+    let c = lex("case async where as catch mut include macro comptime region noarc module extern ordinary")
+    for j in 0..13:
+        assert_eq(c.kinds[j], 200 + j)
+    assert_eq(c.kinds[13], 0)
+
+@test
+fn layout_and_recovery():
+    let t = lex("if true:\n    if false:\n        print([\n          1, 2])\nprint(3)\n")
+    var opens = 0
+    var closes = 0
+    var lines = 0
+    for code in t.kinds:
+        if code == 15:
+            opens = opens + 1
+        if code == 16:
+            closes = closes + 1
+        if code == 14:
+            lines = lines + 1
+    assert_eq(opens, 2)
+    assert_eq(closes, 2)
+    assert_eq(lines, 4)
+    let bad = lex("if true:\n    print(1)\n  print(2)\n")
+    assert_true(bad.errors.len() > 0)
+    assert_eq(bad.kinds[bad.kinds.len() - 1], 17)
+
+@test
+fn decoded_values_and_utf8_offsets():
+    let t = lex("r\"\\n\" \"\\n\" f\"界{1_000}\"")
+    assert_eq(t.errors.len(), 0)
+    assert_eq(t.kinds[0], 6)
+    assert_eq(t.values[0], "\\n")
+    assert_eq(t.values[1], "\n")
+    assert_eq(t.kinds[2], 8)
+    assert_eq(t.values[3], "界")
+    assert_eq(t.ends[3] - t.starts[3], 3)
+    assert_eq(t.kinds[4], 10)
+    assert_eq(t.words[5], "1_000")
+    assert_eq(t.kinds[6], 11)
+    assert_eq(t.kinds[7], 12)
+    let s = source_span("A\r\n界x", 6, 7)
+    assert_eq(s.line, 2)
+    assert_eq(s.column, 2)
+    assert_eq(s.left, 3)
+    assert_eq(s.right, 7)
+
+@test
+fn directives_and_numbers():
+    let t = lex("include <math.vlh>\n@inline\n0b11 0xFF 1.25e-2\n")
+    assert_eq(t.errors.len(), 0)
+    assert_eq(t.kinds[1], 28)
+    assert_eq(t.kinds[3], 27)
+    assert_eq(t.kinds[6], 2)
+    assert_eq(t.kinds[7], 2)
+    assert_eq(t.kinds[8], 3)

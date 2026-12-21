@@ -1,0 +1,16 @@
+from std.test import assert_eq
+from std.time import monotonic_ns
+
+### Plain binary recursion. Do not cache calls or replace them with iteration.
+fn fib(n: Int) -> Int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn main():
+    let start = monotonic_ns()
+    let result = fib(42)
+    let elapsed = monotonic_ns() - start
+    assert_eq(result, 267_914_296)
+    print(f"fib_ns={elapsed}")
+    print(f"checksum={result}")

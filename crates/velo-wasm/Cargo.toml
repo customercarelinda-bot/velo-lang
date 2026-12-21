@@ -1,0 +1,20 @@
+[package]
+name = "velo-wasm"
+edition.workspace = true
+version.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+velo-ir.workspace = true
+velo-opt.workspace = true
+wasm-encoder.workspace = true
+wasmparser.workspace = true
+wit-component.workspace = true
+wasi-preview1-component-adapter-provider.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+wasmi.workspace = true
+velo-parser.workspace = true
+velo-sema.workspace = true

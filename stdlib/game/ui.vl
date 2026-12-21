@@ -1,0 +1,41 @@
+from std.game import Vec2
+from std.game.audio import sfx_click
+
+@extern("velo_game_ui_button")
+fn button_raw(text: String, x: Float, y: Float, w: Float, h: Float, color: Int, id: Int) -> Bool
+
+### Draw every frame. A click requires a press and release inside the same button.
+### Use a stable, nonzero id for widgets that move. Coordinates are screen pixels.
+pub fn button(text: String, x: Float, y: Float, w: Float, h: Float, color: Int = 0x66E6CEFF, id: Int = 0, sound: Bool = true) -> Bool:
+    clicked = button_raw(text, x, y, w, h, color, id)
+    if clicked and sound:
+        sfx_click(volume: 0.20)
+    return clicked
+
+### Damage leaves a delayed white trail. Healing takes effect immediately.
+@extern("velo_game_ui_health_bar")
+pub fn health_bar(x: Float, y: Float, w: Float, h: Float, current: Float, max: Float, color: Int = 0x66E6CEFF, id: Int = 0)
+
+@extern("velo_game_ui_panel")
+pub fn panel(x: Float, y: Float, w: Float, h: Float, color: Int = 0x10213AFF)
+
+### Pass the returned value back next frame. The label and track occupy 46 pixels.
+@extern("velo_game_ui_slider")
+pub fn slider(label: String, x: Float, y: Float, w: Float, value: Float, min: Float = 0.0, max: Float = 1.0, id: Int = 0) -> Float
+
+@extern("velo_game_ui_checkbox")
+pub fn checkbox(label: String, x: Float, y: Float, checked: Bool, id: Int = 0) -> Bool
+
+### Returns true once all characters are visible. Click to reveal the rest.
+@extern("velo_game_ui_dialog_box")
+pub fn dialog_box(text: String, x: Float, y: Float, w: Float, h: Float, cps: Float = 24.0, id: Int = 0) -> Bool
+
+@extern("velo_game_ui_joystick")
+fn stick_x(x: Float, y: Float, radius: Float, deadzone: Float, id: Int) -> Float
+@extern("velo_game_ui_stick_y")
+fn stick_y() -> Float
+
+### Center coordinates, pixel radius and radial dead zone. Returns a unit-disk vector.
+pub fn joystick(x: Float, y: Float, radius: Float = 54.0, deadzone: Float = 0.12, id: Int = 0) -> Vec2:
+    dx = stick_x(x, y, radius, deadzone, id)
+    return Vec2(dx, stick_y())

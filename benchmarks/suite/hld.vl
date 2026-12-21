@@ -1,0 +1,140 @@
+from std.io import FastScanner
+from std.test import assert
+
+class HLD:
+    parent: Vec[Int]
+    depth: Vec[Int]
+    sizes: Vec[Int]
+    top: Vec[Int]
+    pos: Vec[Int]
+
+# The generated tree numbers parents before children. Process it iteratively.
+fn decompose(parent: Vec[Int]) -> HLD:
+    n = parent.len()
+    var first = [-1] * n
+    var sibling = [-1] * n
+    var depth = [0] * n
+    var sizes = [1] * n
+    var heavy = [-1] * n
+    for u in 1..n:
+        p = parent[u]
+        depth[u] = depth[p] + 1
+        sibling[u] = first[p]
+        first[p] = u
+    for k in 1..n:
+        u = n - k
+        p = parent[u]
+        sizes[p] = sizes[p] + sizes[u]
+        if heavy[p] == -1 or sizes[heavy[p]] < sizes[u]:
+            heavy[p] = u
+    var stack = [0] * n
+    var pending = 1
+    var index = 0
+    var top = [0] * n
+    var pos = [0] * n
+    while pending > 0:
+        pending = pending - 1
+        head = stack[pending]
+        var v = head
+        while v != -1:
+            top[v] = head
+            pos[v] = index
+            index = index + 1
+            var child = first[v]
+            while child != -1:
+                if child != heavy[v]:
+                    stack[pending] = child
+                    pending = pending + 1
+                child = sibling[child]
+            v = heavy[v]
+    return HLD(parent, depth, sizes, top, pos)
+
+# Each node's sum includes its own lazy tag but no tags from its ancestors.
+# Keeping additions at the node avoids modifying the tree during queries.
+class Ranges:
+    sums: Vec[Int]
+    lazy: Vec[Int]
+
+impl Ranges:
+    fn build(self, p: Int, lo: Int, hi: Int, values: Vec[Int]):
+        if hi - lo == 1:
+            self.sums[p] = values[lo]
+            return
+        mid = (lo + hi) / 2
+        self.build(2 * p, lo, mid, values)
+        self.build(2 * p + 1, mid, hi, values)
+        self.sums[p] = self.sums[2 * p] + self.sums[2 * p + 1]
+
+    # [l, r) is already clipped to the current node. Zero delta means sum.
+    fn access(self, p: Int, lo: Int, hi: Int, l: Int, r: Int, delta: Int) -> Int:
+        if delta != 0:
+            self.sums[p] = self.sums[p] + delta * (r - l)
+        if l == lo and r == hi:
+            if delta == 0:
+                return self.sums[p]
+            self.lazy[p] = self.lazy[p] + delta
+            return 0
+        var total = 0
+        if delta == 0:
+            total = self.lazy[p] * (r - l)
+        mid = (lo + hi) / 2
+        if r <= mid:
+            return total + self.access(2 * p, lo, mid, l, r, delta)
+        if l >= mid:
+            return total + self.access(2 * p + 1, mid, hi, l, r, delta)
+        return total + self.access(2 * p, lo, mid, l, mid, delta) + self.access(2 * p + 1, mid, hi, mid, r, delta)
+
+    fn path(self, h: HLD, n: Int, source: Int, target: Int, delta: Int) -> Int:
+        var u = source
+        var v = target
+        var total = 0
+        while h.top[u] != h.top[v]:
+            if h.depth[h.top[u]] < h.depth[h.top[v]]:
+                u, v = v, u
+            head = h.top[u]
+            total = total + self.access(1, 0, n, h.pos[head], h.pos[u] + 1, delta)
+            u = h.parent[head]
+        if h.pos[u] > h.pos[v]:
+            u, v = v, u
+        return total + self.access(1, 0, n, h.pos[u], h.pos[v] + 1, delta)
+
+fn main():
+    sc = FastScanner.stdin()
+    n, m = sc.next_i64(2)
+    weights = sc.ints(n)
+    var parent = [0] * n
+    for i in 1..n:
+        a, b = sc.next_i64(2)
+        assert(b == i + 1 and a > 0 and a < b)
+        parent[i] = a - 1
+    h = decompose(parent)
+    var values = [0] * n
+    for v in 0..n:
+        values[h.pos[v]] = weights[v]
+    var tree = Ranges([0] * (4 * n), [0] * (4 * n))
+    tree.build(1, 0, n, values)
+    var checksum = 0
+    for _ in 0..m:
+        op, first = sc.next_i64(2)
+        u = first - 1
+        var answer = 0
+        if op == 1:
+            last, delta = sc.next_i64(2)
+            if delta != 0:
+                tree.path(h, n, u, last - 1, delta)
+        elif op == 2:
+            answer = tree.path(h, n, u, sc.next_i64() - 1, 0)
+        else:
+            l = h.pos[u]
+            r = l + h.sizes[u]
+            if op == 3:
+                delta = sc.next_i64()
+                if delta != 0:
+                    tree.access(1, 0, n, l, r, delta)
+            else:
+                answer = tree.access(1, 0, n, l, r, 0)
+        if op == 2 or op == 4:
+            checksum = (checksum * 1_000_003 + answer) % 1_000_000_007
+            if checksum < 0:
+                checksum = checksum + 1_000_000_007
+    print(checksum)

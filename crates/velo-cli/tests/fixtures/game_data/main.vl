@@ -1,0 +1,98 @@
+import std.csv
+from std.ai import FSM
+from std.game import Window, Vec2
+from std.game.tilemap import Grid
+from std.os import env_or
+from std.save import SaveFile
+from std.test import assert
+
+struct Enemy:
+    name: String
+    hp: Int
+    speed: Float
+    boss: Bool
+    id: UInt
+
+struct Score:
+    player: String
+    visits: Int
+
+fn wave():
+    try:
+        let file = "assets/waves.csv"
+        let table = csv.try_read(file)?
+        assert(table.len() == 2 and table.headers()[1] == "name")
+        assert(table.row(0)[1] == "雪,狐" and table.column("hp")[1] == "128")
+        assert(table.try_get(1, "name")? == "龙")
+        match table.try_get(2, "hp"):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+        let enemies = csv.read_as[Enemy](file)
+        assert(enemies.len() == 2 and enemies[0].name == "雪,狐")
+        assert(enemies[1].hp == 128 and enemies[1].boss)
+        assert(enemies[1].id == 2 and enemies[1].speed == 1.25)
+    catch reason:
+        assert(false)
+    try:
+        let invalid = csv.try_read("assets/bad.csv")?
+        assert(false)
+    catch reason:
+        assert(reason != "")
+    let guard = FSM.new()
+    assert(guard.state() == "patrol" and guard.update(true, false) == "chase")
+    assert(guard.update(true, true) == "attack")
+    let ally = guard.on("attack", "stop", "idle").on("idle", "start", "patrol")
+    assert(ally.send("stop") == "idle" and guard.send("start") == "patrol")
+    let terrain = Grid.from_costs([[1, 0, 1], [1, 1, 1]])
+    let field = terrain.flow(Vec2(2.0, 0.0))
+    let step = field.direction(Vec2(0.0, 0.0))
+    assert(step.x == 0.0 and step.y == 1.0)
+    assert(field.distance(Vec2(0.0, 0.0)) == 4)
+    field.release()
+    terrain.release()
+
+fn visit() -> Int:
+    let slot = "profile"
+    let start = Score("雪,狐", 0)
+    let previous = SaveFile.load_or(slot, start, "demo")
+    let count = previous.visits + 1
+    assert(previous.player == start.player)
+    match SaveFile.save(slot, Score(start.player, count), "demo"):
+        case Err(reason):
+            # The browser test also exercises a profile with storage disabled.
+            assert(reason != "" and previous.visits == 0)
+            return -1
+        case Ok(_):
+            assert(SaveFile.load_or(slot, start, "demo").visits == count)
+    try:
+        assert(SaveFile.path(slot)? != "")
+        assert(SaveFile.load_or(slot, start, "wrong").visits == 0)
+        assert(SaveFile.load_or(slot, -1, "demo") == -1)
+        SaveFile.save(slot, Score("temporary", 999), "demo")?
+        SaveFile.rollback(slot, "demo")?
+        let loaded = SaveFile.load[Score](slot, "demo")?
+        assert(loaded.player == previous.player and loaded.visits == count)
+    catch reason:
+        assert(false)
+    return count
+
+fn main():
+    for i in 0..24:
+        wave()
+    let count = visit()
+    if env_or("VELO_GAME_DATA_HEADLESS", "") == "1":
+        assert(env_or("VELO_GAME_DATA_COUNT", "") == f"{count}")
+        return
+    let w = Window.open(f"Visit {count}", width: 320, height: 180)
+    let g = w.canvas()
+    while w.next_frame():
+        wave()
+        g.clear(0.04, 0.12, 0.2)
+        var x = 30.0
+        for i in 0..12:
+            g.circle(x, 90.0, 8.0, 0x1B80FFFF + i * 0x10000000)
+            x = x + 23.0
+        w.present()
+    w.close()

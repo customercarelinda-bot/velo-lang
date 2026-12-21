@@ -1,0 +1,5 @@
+class Tree[T]:
+    a: Tree[Vec[T]]
+    b: Tree[Option[T]]
+fn f(x: Tree[Int]):
+    return

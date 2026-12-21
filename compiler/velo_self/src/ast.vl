@@ -1,0 +1,31 @@
+include <ast.vlh>
+
+### All syntax nodes share one region-owned primitive buffer. Growth cannot
+### invalidate a reference: ids are offsets, never addresses or ARC handles.
+@noarc
+fn p_node(mut pool: Vec[Int], tag: Int, first: Int, pivot: Int) -> Int:
+    let id = pool.len()
+    pool.push(tag)
+    pool.push(first)
+    pool.push(first)
+    pool.push(pivot)
+    pool.push(0)
+    pool.push(0)
+    pool.push(0)
+    pool.push(0)
+    return id
+
+### Keep a tail cursor for constant-time append, including very large blocks.
+@noarc
+fn p_link(mut pool: Vec[Int], parent: Int, child: Int):
+    let last = pool[parent + 7]
+    if last == 0:
+        pool[parent + 4] = child
+    else:
+        pool[last + 5] = child
+    pool[parent + 7] = child
+
+@noarc
+fn p_end(mut pool: Vec[Int], node: Int) -> Int:
+    pool[node + 2] = pool[0]
+    return node

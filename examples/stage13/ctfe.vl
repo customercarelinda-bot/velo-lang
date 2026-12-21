@@ -1,0 +1,40 @@
+# 使用埃氏筛在编译期生成 0..256 的素数表。运行时只查询静态表。
+const N: Int = 256
+
+const PRIME: Array[Bool, N] = comptime:
+    var table: Array[Bool, N] = [true] * N
+    table[0] = false
+    table[1] = false
+    for p in 2..N:
+        if p * p >= N:
+            break
+        if not table[p]:
+            continue
+        var k = p * p
+        while k < N:
+            table[k] = false
+            k = k + p
+    return table
+
+struct Stats:
+    count: Int
+    total: Int
+
+comptime fn stats() -> Stats:
+    var result = Stats(0, 0)
+    for p in 0..N:
+        if PRIME[p]:
+            result.count = result.count + 1
+            result.total = result.total + p
+    return result
+
+const SUMMARY: Stats = stats()
+
+fn main():
+    let doubled = comptime:
+        return SUMMARY.count * 2
+    print(PRIME[251])
+    print(PRIME[255])
+    print(SUMMARY.count)
+    print(SUMMARY.total)
+    print(doubled)

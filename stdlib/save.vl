@@ -1,0 +1,38 @@
+from std.game.net import encode, decode
+
+@extern("velo_std_save_write")
+fn save_write(slot: String, payload: String, key: String, directory: String) -> Result[Unit, String]
+@extern("velo_std_save_read")
+fn save_read(slot: String, key: String, directory: String) -> Result[String, String]
+@extern("velo_std_save_rollback")
+fn save_rollback(slot: String, key: String, directory: String) -> Result[Unit, String]
+@extern("velo_std_save_path")
+fn save_path(slot: String, directory: String) -> Result[String, String]
+
+### Local, checksummed saves for scalars, strings, data structs and enums.
+### Supply directory to override VELO_SAVE_DIR or the default per-app data folder.
+impl SaveFile:
+    ### Keep one previous good generation. Encoded payloads are limited to 1 MiB.
+    ### A non-empty key enables lightweight obfuscation only. Avoid storing secrets.
+    pub fn save[T](slot: String, state: T, key: String = "", directory: String = "") -> Result[Unit, String]:
+        return save_write(slot, encode(state), key, directory)
+
+    ### Verify integrity and schema. A missing or damaged primary falls back to its backup.
+    pub fn load[T](slot: String, key: String = "", directory: String = "") -> Result[T, String]:
+        let payload = save_read(slot, key, directory)?
+        return decode[T](payload)
+
+    ### Return default_state on failure, including a mismatched key or schema.
+    pub fn load_or[T](slot: String, default_state: T, key: String = "", directory: String = "") -> T:
+        match SaveFile.load[T](slot, key, directory):
+            case Ok(state):
+                return state
+            case Err(_):
+                return default_state
+
+    ### Replace the current save with a verified backup. The backup is retained.
+    pub fn rollback(slot: String, key: String = "", directory: String = "") -> Result[Unit, String]:
+        return save_rollback(slot, key, directory)
+
+    pub fn path(slot: String, directory: String = "") -> Result[String, String]:
+        return save_path(slot, directory)

@@ -1,0 +1,14 @@
+import std.http
+import std.async as jobs
+from std.http import HttpServer, json
+fn main():
+    let app = HttpServer.new()
+    app.get("/score", req => json([42]))
+    try:
+        let s = app.bind(0)?
+        let url = f"http://127.0.0.1:{s.port()}/score"
+        let task = jobs.spawn(lambda () => http.get(url).text())
+        app.serve_once(s)?
+        println(task.join())
+    catch message:
+        println(message)

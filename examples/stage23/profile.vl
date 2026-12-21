@@ -1,0 +1,24 @@
+# Three different call paths share the same numeric kernel.
+@inline(never)
+fn transform(seed: Int, count: Int) -> Int:
+    var x = seed
+    for i in 0..count:
+        x = (x * 48271 + i) % 2147483647
+    return x
+
+@inline(never)
+fn simulate(seed: Int, depth: Int) -> Int:
+    let x = transform(seed, 900000)
+    if depth == 0:
+        return x
+    return x + simulate(x, depth - 1)
+
+@inline(never)
+fn summarize(value: Int) -> Int:
+    return transform(value, 2000000)
+
+fn main():
+    let a = simulate(11, 4)
+    let b = simulate(17, 2)
+    let checksum = summarize(a + b)
+    print(checksum)

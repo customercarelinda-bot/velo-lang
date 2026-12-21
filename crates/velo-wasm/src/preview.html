@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velo · WebAssembly</title>
+<style>
+:root {color-scheme:dark; font:16px/1.55 system-ui,sans-serif; background:#091324; color:#e7effb}
+body {margin:8vh auto; max-width:780px; padding:0 5vw}
+header,footer {display:flex; align-items:center; gap:1rem; flex-wrap:wrap}
+h1 {font-size:2rem; letter-spacing:-.04em; margin:0 auto 0 0}
+h1 span {color:#44ddeb}
+small {color:#aec2dc}
+label {display:block; font-weight:600; margin:1.4rem 0 .45rem}
+select,input,textarea,pre {font:1rem/1.6 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere;
+background:#101f35; border:1px solid #2b405a; border-radius:10px; width:100%; box-sizing:border-box;
+padding:1rem; min-height:8rem; margin:0; color:inherit}
+select,input {min-height:0;padding:.7rem}
+textarea {resize:vertical}
+#arguments {padding-top:.6rem}
+#arguments[hidden] {display:none}
+pre {color:#94f2d7}
+button {font:inherit; font-weight:bold; padding:.55rem 1.3rem; background:#60e2f3;
+color:#071627; border:0; border-radius:8px; cursor:pointer}
+button:disabled {opacity:.6}
+footer {margin-top:1.5rem}
+</style>
+<header><h1><span>V</span>elo · WebAssembly</h1><small>本地运行 · 无网络请求</small></header>
+<label for="entry">入口函数</label>
+<select id="entry"></select>
+<div id="arguments" hidden><label for="parameters">函数参数</label>
+<input id="parameters" type="text" spellcheck="false" placeholder="参数之间用空格分隔"></div>
+<label for="stdin">标准输入</label>
+<textarea id="stdin" spellcheck="false" placeholder="在此输入测试数据"></textarea>
+<footer><button disabled id="run" type="button">▶ 运行</button><small id="status" role="status"></small></footer>
+<label for="stdout">输出与返回值</label>
+<pre id="stdout" aria-live="polite"></pre>
+<small>每次运行都会创建独立实例。可在控制台通过 <code>velo</code> 调用导出函数。</small>
+<script src="./VELO_SCRIPT"></script>
+</html>

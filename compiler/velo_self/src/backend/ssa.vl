@@ -1,0 +1,445 @@
+include <backend/ssa.vlh>
+import std.str as sx_str
+
+### Stable symbol numbers follow the core PE runtime. No Velo AST is
+### re-evaluated here. Only field and variant offsets require type declarations.
+class SsaUnit:
+    order: Vec[IrGraph]
+    words: Vec[String]
+    nodes: Vec[Int]
+
+fn sx_before(a: String, b: String) -> Bool:
+    let x = sx_str.bytes(a)
+    let y = sx_str.bytes(b)
+    for i in 0..x.len():
+        if i >= y.len():
+            return false
+        if x[i] != y[i]:
+            return x[i] < y[i]
+    return x.len() < y.len()
+
+fn sx_find(u: SsaUnit, name: String) -> Int:
+    for i in 0..u.order.len():
+        if u.order[i].name == name:
+            return 13 + i
+    return -1
+
+fn sx_type(u: SsaUnit, name: String) -> Int:
+    let ty = s_head(name)
+    var n = 8
+    while n < u.nodes.len():
+        let tag = u.nodes[n]
+        if tag == P_STRUCT or tag == P_CLASS or tag == P_ENUM:
+            if u.words[u.nodes[n + 3]] == ty:
+                return n
+        n = n + 8
+    return 0
+
+fn sx_offset(u: SsaUnit, ty: String, name: String) -> Int:
+    let decl = sx_type(u, ty)
+    if decl == 0:
+        return -1
+    var i = 0
+    var n = u.nodes[decl + 4]
+    while n != 0:
+        let tag = u.nodes[n]
+        if tag == P_FIELD or tag == P_VARIANT:
+            let key = u.words[u.nodes[n + 3]]
+            if name == key or name == ty + "." + key:
+                return i
+            i = i + 1
+        n = u.nodes[n + 5]
+    return -1
+
+fn sx_enum(u: SsaUnit, name: String) -> Bool:
+    let decl = sx_type(u, name)
+    return decl != 0 and u.nodes[decl] == P_ENUM
+
+fn sx_const(f: XFunction, value: Int) -> Int:
+    return x_inst(f, 1, -1, -1, value)
+
+fn sx_read(f: XFunction, slot: Int) -> Int:
+    return x_inst(f, 2, -1, -1, slot)
+
+fn sx_write(f: XFunction, slot: Int, value: Int):
+    x_inst(f, 3, value, -1, slot)
+
+fn sx_call(f: XFunction, symbol: Int, args: Vec[Int]) -> Int:
+    for i in 0..args.len():
+        x_inst(f, 5, args[i], -1, i)
+    return x_inst(f, 4, -1, -1, symbol)
+
+fn sx_binary(f: XFunction, op: Int, a: Int, b: Int) -> Int:
+    return x_inst(f, op, a, b, 0)
+
+fn sx_op(name: String) -> Int:
+    if name == "add":
+        return 36
+    if name == "sub":
+        return 37
+    if name == "mul":
+        return 38
+    if name == "div":
+        return 39
+    if name == "rem":
+        return 40
+    if name == "eq":
+        return 42
+    if name == "ne":
+        return 43
+    if name == "lt":
+        return 44
+    if name == "le":
+        return 45
+    if name == "gt":
+        return 46
+    if name == "ge":
+        return 47
+    return -1
+
+fn sx_scalar(ty: String) -> Bool:
+    return ty == "Int" or ty == "i64" or ty == "Bool" or ty == "bool" or ty == "usize"
+
+fn sx_text(f: XFunction, text: String) -> Int:
+    let vec = sx_call(f, 0, ir_ints())
+    for byte in sx_str.bytes(text):
+        let value = sx_const(f, byte)
+        sx_call(f, 1, [vec, value])
+    return vec
+
+fn sx_aggregate(f: XFunction, args: Vec[Int]) -> Int:
+    let vec = sx_call(f, 0, ir_ints())
+    for value in args:
+        sx_call(f, 1, [vec, value])
+    return vec
+
+fn sx_print(f: XFunction, ty: String, value: Int) -> Int:
+    if ty == "String" or ty == "str":
+        return sx_call(f, 6, [value])
+    if ty == "Bool" or ty == "bool":
+        let otherwise = x_inst(f, 7, value, -1, 0)
+        let yes = sx_text(f, "true")
+        sx_call(f, 6, [yes])
+        let done = x_inst(f, 6, -1, -1, 0)
+        x_patch(f, otherwise, x_here(f))
+        let no = sx_text(f, "false")
+        sx_call(f, 6, [no])
+        x_patch(f, done, x_here(f))
+        return sx_const(f, 0)
+    if sx_scalar(ty):
+        return sx_call(f, 5, [value])
+    return -1
+
+fn sx_count(g: IrGraph) -> Int:
+    var count = 0
+    for x in g.code:
+        if x.op == "param":
+            count = count + 1
+    return count
+
+fn sx_invoke(f: XFunction, u: SsaUnit, g: IrGraph, base: Int, x: IrValue) -> Int:
+    let name = x.text
+    let callee = sx_find(u, name)
+    let args = ir_ints()
+    for id in x.args:
+        if g.code[id].op != "global":
+            args.push(sx_read(f, base + id))
+    if callee >= 13:
+        if sx_count(u.order[callee - 13]) != args.len():
+            return -1
+        return sx_call(f, callee, args)
+    if (name == "print" or name == "println") and args.len() == 1:
+        return sx_print(f, g.code[x.args[0]].ty, args[0])
+    if name == "scanner" or name == "FastScanner.new":
+        return sx_const(f, 0)
+    if (name.ends_with(".next_int") or name.ends_with(".next_i64")) and args.len() <= 1:
+        return sx_call(f, 11, ir_ints())
+    if name.ends_with(".alloc") and args.len() == 2 and g.code[x.args[0]].ty == "Region":
+        return args[1]
+    if name.ends_with(".new") and x.ty.starts_with("Vec["):
+        return sx_call(f, 0, ir_ints())
+    if args.len() > 0 and g.code[x.args[0]].ty.starts_with("Vec["):
+        if (name.ends_with(".push") or name == "push") and args.len() == 2:
+            return sx_call(f, 1, args)
+        if name.ends_with(".len") and args.len() == 1:
+            return sx_call(f, 2, args)
+    if name == "Int" and args.len() == 1 and sx_scalar(g.code[x.args[0]].ty):
+        return args[0]
+    if sx_enum(u, x.ty):
+        let variant = sx_offset(u, x.ty, name)
+        if variant >= 0:
+            let payload = [sx_const(f, variant)]
+            for value in args:
+                payload.push(value)
+            return sx_aggregate(f, payload)
+    if name == s_head(x.ty) and sx_type(u, x.ty) != 0:
+        return sx_aggregate(f, args)
+    return -1
+
+fn sx_fill(f: XFunction, g: IrGraph, base: Int, args: Vec[Int]) -> Int:
+    let seed = g.code[args[0]]
+    if seed.op != "vec" or seed.args.len() != 1:
+        return -1
+    let slot = base + g.code.len()
+    let vec = sx_call(f, 0, ir_ints())
+    sx_write(f, slot, vec)
+    let header = x_here(f)
+    let current = sx_read(f, slot)
+    let size = sx_call(f, 2, [current])
+    let n = sx_read(f, base + args[1])
+    let test = sx_binary(f, 44, size, n)
+    let done = x_inst(f, 7, test, -1, 0)
+    let value = sx_read(f, base + seed.args[0])
+    sx_call(f, 1, [current, value])
+    x_inst(f, 6, -1, -1, header)
+    x_patch(f, done, x_here(f))
+    return sx_read(f, slot)
+
+fn sx_iter(f: XFunction, g: IrGraph, base: Int, x: IrValue) -> Int:
+    var source = x.args[0]
+    let cursor = base + source
+    if x.op != "iter":
+        if g.code[source].op != "iter":
+            return -1
+        source = g.code[source].args[0]
+    let seq = g.code[source]
+    let range_loop = seq.op == "range"
+    if not range_loop and not seq.ty.starts_with("Vec["):
+        return -1
+    if x.op == "iter":
+        if range_loop:
+            return sx_read(f, base + seq.args[0])
+        return sx_const(f, 0)
+    let current = sx_read(f, cursor)
+    if x.op == "has_next":
+        if range_loop:
+            let stop = sx_read(f, base + seq.args[1])
+            if seq.text == "..=":
+                return sx_binary(f, 45, current, stop)
+            return sx_binary(f, 44, current, stop)
+        let vec = sx_read(f, base + source)
+        let length = sx_call(f, 2, [vec])
+        return sx_binary(f, 44, current, length)
+    let next = sx_binary(f, 36, current, sx_const(f, 1))
+    sx_write(f, cursor, next)
+    if range_loop:
+        return current
+    let vec = sx_read(f, base + source)
+    return sx_call(f, 3, [vec, current])
+
+fn sx_pattern(f: XFunction, u: SsaUnit, g: IrGraph, base: Int, x: IrValue) -> Int:
+    if x.text == "_":
+        return sx_const(f, 1)
+    let subject = x.args[0]
+    let value = sx_read(f, base + subject)
+    let ty = g.code[subject].ty
+    if sx_enum(u, ty):
+        let tag = sx_offset(u, ty, x.text)
+        if tag < 0:
+            return -1
+        let key = sx_call(f, 3, [value, sx_const(f, 0)])
+        return sx_binary(f, 42, key, sx_const(f, tag))
+    if not sx_scalar(ty):
+        return -1
+    if x.text == "true":
+        return sx_binary(f, 43, value, sx_const(f, 0))
+    if x.text == "false":
+        return sx_binary(f, 42, value, sx_const(f, 0))
+    let pat = lex(x.text)
+    if pat.kinds[0] == 2:
+        return sx_binary(f, 42, value, sx_const(f, s_decimal(x.text)))
+    return -1
+
+fn sx_value(f: XFunction, u: SsaUnit, g: IrGraph, base: Int, x: IrValue) -> Int:
+    let op = x.op
+    let args = x.args
+    if op == "const":
+        return sx_const(f, x.immediate)
+    if op == "literal" and (x.ty == "String" or x.ty == "str"):
+        let raw = lex(x.text)
+        return sx_text(f, raw.values[0])
+    if op == "call":
+        return sx_invoke(f, u, g, base, x)
+    if op == "pattern":
+        return sx_pattern(f, u, g, base, x)
+    if op == "region.enter":
+        return sx_const(f, 0)
+    if op == "neg":
+        let value = sx_read(f, base + args[0])
+        return sx_binary(f, 37, sx_const(f, 0), value)
+    if op == "unary":
+        let value = sx_read(f, base + args[0])
+        if x.text == "not" or x.text == "!":
+            return sx_binary(f, 42, value, sx_const(f, 0))
+        if x.text == "~":
+            return sx_binary(f, 37, sx_const(f, -1), value)
+        if x.text == "+" or x.text == "move" or x.text == "ref":
+            return value
+        return -1
+    if op == "iter" or op == "has_next" or op == "next":
+        return sx_iter(f, g, base, x)
+    if op == "vec" or op == "tuple":
+        let values = ir_ints()
+        for id in args:
+            values.push(sx_read(f, base + id))
+        return sx_aggregate(f, values)
+    if op == "mul" and x.ty.starts_with("Vec["):
+        return sx_fill(f, g, base, args)
+    if op == "index" or op == "extract" or op == "store.index":
+        let owner = g.code[args[0]]
+        if owner.op == "global" and owner.text == "Vec" and op == "index":
+            return sx_const(f, 0)
+        if op != "extract" and not owner.ty.starts_with("Vec["):
+            return -1
+        let vec = sx_read(f, base + args[0])
+        var index = sx_read(f, base + args[1])
+        if op == "extract" and sx_enum(u, owner.ty):
+            index = sx_binary(f, 36, index, sx_const(f, 1))
+        if op == "store.index":
+            let value = sx_read(f, base + args[2])
+            return sx_call(f, 4, [vec, index, value])
+        return sx_call(f, 3, [vec, index])
+    if op == "field" or op == "store.field":
+        let owner = g.code[args[0]]
+        if owner.op == "global" and sx_enum(u, x.ty):
+            let variant = sx_offset(u, x.ty, x.text)
+            if variant < 0:
+                return -1
+            return sx_aggregate(f, [sx_const(f, variant)])
+        let offset = sx_offset(u, owner.ty, x.text)
+        if offset < 0:
+            return -1
+        let vec = sx_read(f, base + args[0])
+        let index = sx_const(f, offset)
+        if op == "store.field":
+            let value = sx_read(f, base + args[1])
+            return sx_call(f, 4, [vec, index, value])
+        return sx_call(f, 3, [vec, index])
+    let binary = sx_op(op)
+    if binary > 0 and args.len() == 2:
+        if not sx_scalar(g.code[args[0]].ty) or not sx_scalar(g.code[args[1]].ty):
+            return -1
+        let a = sx_read(f, base + args[0])
+        let b = sx_read(f, base + args[1])
+        return sx_binary(f, binary, a, b)
+    return -1
+
+### Keep all incoming values live before committing any phi slot. The
+### linear-scan allocator spills excess parallel copies to temporary homes.
+fn sx_edge(f: XFunction, g: IrGraph, base: Int, pred: Int, dest: Int, mut jumps: Vec[Int]) -> Bool:
+    if dest < 0 or dest >= g.blocks.len() or not g.blocks[dest].live:
+        return false
+    let values = ir_ints()
+    let slots = ir_ints()
+    for id in g.blocks[dest].body:
+        let x = g.code[id]
+        if x.live and x.op == "phi":
+            var found = false
+            for i in 0..x.incoming.len():
+                if x.incoming[i] == pred:
+                    values.push(sx_read(f, base + x.args[i]))
+                    slots.push(base + id)
+                    found = true
+                    break
+            if not found:
+                return false
+    for i in 0..slots.len():
+        sx_write(f, slots[i], values[i])
+    jumps.push(x_inst(f, 6, -1, -1, 0))
+    jumps.push(dest)
+    return true
+
+fn sx_function(obj: XObject, u: SsaUnit, g: IrGraph) -> Bool:
+    # Formal slots are initialized by the x64 prologue. One home per SSA
+    # value separates block-local intervals from backedge liveness.
+    let base = sx_count(g)
+    let f = x_function(base, base + g.code.len() + 1)
+    var param = 0
+    for id in 1..g.code.len():
+        let x = g.code[id]
+        if x.op == "param":
+            let value = sx_read(f, param)
+            sx_write(f, base + id, value)
+            param = param + 1
+    var jumps = ir_ints()
+    let labels = ir_ints()
+    for i in 0..g.blocks.len():
+        labels.push(x_here(f))
+        let block = g.blocks[i]
+        if not block.live:
+            continue
+        for id in block.body:
+            let x = g.code[id]
+            if not x.live:
+                continue
+            if x.ty == "Float" or x.ty == "f64" or x.ty == "f32":
+                print(f"x86_64: unsupported floating-point type {x.ty} in {g.name} at token {x.site}")
+                return false
+            if x.op == "param" or x.op == "phi" or x.op == "retain" or x.op == "release" or x.op == "region.leave" or x.op == "range":
+                continue
+            if x.op == "global":
+                if x.text == "Vec" or x.text == "FastScanner" or x.text == "String" or sx_scalar(x.text) or sx_type(u, x.text) != 0:
+                    continue
+            let result = sx_value(f, u, g, base, x)
+            if result < 0:
+                print(f"x86_64: {g.name} bb{i} %{id}: unsupported {x.op} {x.text} ({x.ty}) at token {x.site}")
+                return false
+            sx_write(f, base + id, result)
+        if block.term == "return":
+            var value = -1
+            if block.test == 0:
+                value = sx_const(f, 0)
+            else:
+                value = sx_read(f, base + block.test)
+            x_inst(f, 8, value, -1, 0)
+        elif block.term == "jump" or block.term == "branch":
+            var branch = -1
+            if block.term == "branch":
+                let test = sx_read(f, base + block.test)
+                branch = x_inst(f, 7, test, -1, 0)
+            if not sx_edge(f, g, base, i, block.yes, jumps):
+                print(f"x86_64: invalid edge in {g.name} bb{i}")
+                return false
+            if branch >= 0:
+                x_patch(f, branch, x_here(f))
+                if not sx_edge(f, g, base, i, block.no, jumps):
+                    print(f"x86_64: invalid false edge in {g.name} bb{i}")
+                    return false
+        elif block.term == "unreachable":
+            let failure = sx_const(f, 1)
+            x_inst(f, 8, failure, -1, 0)
+        else:
+            print(f"x86_64: unsupported terminator {block.term} in {g.name} bb{i}")
+            return false
+    var k = 0
+    while k < jumps.len():
+        x_patch(f, jumps[k], labels[jumps[k + 1]])
+        k = k + 2
+    x_emit(obj, f)
+    return true
+
+fn ssa_emit_source(graphs: Vec[IrGraph], words: Vec[String], nodes: Vec[Int]) -> Vec[Int]:
+    var ordered: Vec[IrGraph] = Vec.new()
+    for g in graphs:
+        var i = ordered.len()
+        ordered.push(g)
+        while i > 0 and sx_before(g.name, ordered[i - 1].name):
+            ordered[i] = ordered[i - 1]
+            i = i - 1
+        if i > 0 and ordered[i - 1].name == g.name:
+            print(f"x86_64: duplicate function {g.name}")
+            return ir_ints()
+        ordered[i] = g
+    let u = SsaUnit(ordered, words, nodes)
+    let entry = sx_find(u, "main")
+    if entry < 13 or sx_count(ordered[entry - 13]) != 0:
+        print("x86_64: expected a parameterless main function")
+        return ir_ints()
+    let obj = x_object()
+    for g in ordered:
+        if not sx_function(obj, u, g):
+            return ir_ints()
+    return x_finish(obj, entry)
+
+fn ssa_emit(graphs: Vec[IrGraph]) -> Vec[Int]:
+    return ssa_emit_source(graphs, Vec[String].new(), ir_ints())

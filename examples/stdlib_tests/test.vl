@@ -1,0 +1,17 @@
+from std.test import assert_eq, assert_ne, assert_near, assert_true, assert_false
+
+@test
+fn equality():
+    assert_eq("Ve" + "lo", "Velo")
+    assert_ne(40, 42)
+
+@test
+fn approximate():
+    assert_near(0.1 + 0.2, 0.3, 1e-12)
+    assert_true(true)
+    assert_false(false)
+
+fn main():
+    equality()
+    approximate()
+    print("std.test ok")

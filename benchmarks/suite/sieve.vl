@@ -1,0 +1,31 @@
+from std.io import FastScanner
+from std.math import bit_and, bit_or, shl, popcount
+
+# Slot i represents 2*i + 1. Only composites are set, never padding bits.
+fn main():
+    sc = FastScanner.stdin()
+    n = sc.next_i64()
+    odds = (n + 1) / 2
+    var composite = [0] * ((odds + 63) / 64)
+    var p = 3
+    while p * p <= n:
+        i = p / 2
+        if bit_and(composite[i / 64], shl(1, i % 64)) == 0:
+            var j = (p * p) / 2
+            while j < odds:
+                word = j / 64
+                composite[word] = bit_or(composite[word], shl(1, j % 64))
+                j = j + p
+        p = p + 2
+
+    # For n >= 2, replacing 1 by 2 keeps the starting count unchanged.
+    var count = odds
+    if n < 2:
+        count = 0
+    var checksum = 0
+    for k in 0..composite.len():
+        hits = popcount(composite[k])
+        count = count - hits
+        checksum = checksum + (k + 1) * hits
+    print(count)
+    print(checksum)

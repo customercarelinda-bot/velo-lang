@@ -1,0 +1,92 @@
+### Native application bindings. Only call functions with the exact platform ABI.
+@extern("velo_std_ffi_open")
+fn load_library(path: String) -> std.ffi.DynLib
+
+@extern("velo_std_ffi_symbol")
+fn lookup_symbol(lib: std.ffi.DynLib, name: String) -> std.ffi.Ptr
+
+@extern("velo_std_ffi_addr")
+fn get_address(p: std.ffi.Ptr) -> Int
+
+@extern("velo_std_ffi_from_address")
+fn wrap_address(address: Int) -> std.ffi.Ptr
+
+@extern("velo_std_ffi_cstring")
+fn owned_string(s: String) -> std.ffi.CString
+
+@extern("velo_std_ffi_borrow")
+fn borrow_string(s: String) -> std.ffi.CStr
+
+@extern("velo_std_ffi_as_cstr")
+fn string_view(s: std.ffi.CString) -> std.ffi.CStr
+
+@extern("velo_std_ffi_as_ptr")
+fn string_ptr(s: std.ffi.CStr) -> std.ffi.Ptr
+
+@extern("velo_std_ffi_from_ptr")
+fn foreign_string(p: std.ffi.Ptr) -> std.ffi.CStr
+
+@extern("velo_std_ffi_len")
+fn byte_length(s: std.ffi.CStr) -> Int
+
+@extern("velo_std_ffi_string")
+fn utf8(s: std.ffi.CStr) -> String
+
+### Dynamic libraries remain loaded for the lifetime of the process.
+impl std.ffi.DynLib:
+    ### Load a trusted native library inside unsafe. Its symbols become available to extern "C".
+    pub fn open(path: String) -> Self:
+        return load_library(path)
+
+    ### Look up the exact exported name. The result is an opaque pointer.
+    pub fn symbol(ref self, name: String) -> std.ffi.Ptr:
+        return lookup_symbol(self, name)
+
+### A pointer carries its owner when it originates in a Velo string.
+impl std.ffi.Ptr:
+    pub fn null() -> Self:
+        return wrap_address(0)
+
+    ### Only construct a pointer from a known valid address inside unsafe.
+    pub fn from_address(address: Int) -> Self:
+        return wrap_address(address)
+
+    pub fn address(ref self) -> Int:
+        return get_address(self)
+
+    pub fn is_null(ref self) -> Bool:
+        return get_address(self) == 0
+
+### Immutable UTF-8 data with exactly one trailing NUL.
+impl std.ffi.CString:
+    ### Share an already terminated string, otherwise allocate space for one terminator.
+    pub fn new(s: String) -> Self:
+        return owned_string(s)
+
+    pub fn as_c_str(ref self) -> std.ffi.CStr:
+        return string_view(self)
+
+    pub fn as_ptr(ref self) -> std.ffi.Ptr:
+        return string_ptr(string_view(self))
+
+    pub fn len(ref self) -> Int:
+        return byte_length(string_view(self))
+
+### Read-only, NUL-terminated view. Its length excludes the terminator.
+impl std.ffi.CStr:
+    ### Borrow a string with one trailing NUL without copying.
+    pub fn from_str(s: String) -> Self:
+        return borrow_string(s)
+
+    ### In unsafe, copy through the first NUL from valid readable foreign storage.
+    pub fn from_ptr(p: std.ffi.Ptr) -> Self:
+        return foreign_string(p)
+
+    pub fn as_ptr(ref self) -> std.ffi.Ptr:
+        return string_ptr(self)
+
+    pub fn len(ref self) -> Int:
+        return byte_length(self)
+
+    pub fn to_string(ref self) -> String:
+        return utf8(self)

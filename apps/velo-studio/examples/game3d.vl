@@ -1,0 +1,22 @@
+# 3D 游戏工程。按住鼠标右键环视，WASD 移动，Q / E 升降。
+from std.game import Window, Key, input, time
+from std.game.d3 import Camera3D, Mesh, Quat, Vec3, sun, sky, fog
+
+fn main():
+    window = Window.open("VeloPlay / Orbit", width: 960, height: 540, fps: 60, resizable: false)
+    defer:
+        window.close()
+    g = window.canvas()
+    camera = Camera3D.new(Vec3(3, 3, 5), Vec3(0, 1, 0))
+    sky(0x326CD9FF, 0xFFE1BDFF)
+    sun(Vec3(-1, -2, -1), power: 2.0)
+    fog(0xE9CEAAFF, 0.05)
+    while window.next_frame() and not input.pressed(Key.Escape):
+        camera.fps_controller()
+        camera.begin()
+        Mesh.plane().draw(Vec3(0, 0, 0), 0x183558FF, scale: Vec3(100, 1, 100), grid: 1.0)
+        rotation = Quat.euler(time.elapsed(), 0.4, 0.1)
+        Mesh.cube().draw(Vec3(0, 1, 0), 0x33D9FCFF, rotation)
+        g.circle(480.0, 270.0, 2.5, 0xFFFFFFFF)
+        g.text("右键环视    WASD 移动    Q E 升降    Esc 退出", 24.0, 490.0, 18.0)
+        window.present()

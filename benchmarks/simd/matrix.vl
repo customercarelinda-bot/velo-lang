@@ -1,0 +1,91 @@
+from std.simd import f64x4
+from std.test import assert
+from std.time import monotonic_ns
+
+const N: Int = 500
+
+### Every entry is a non-zero odd multiple of 1/256 in (-1, 1).
+fn generate(seed: Int, count: Int) -> Vec[f64]:
+    let table: Vec[f64] = Vec.new()
+    var next = -255.0 / 256.0
+    while table.len() < 256:
+        table.push(next)
+        next = next + 2.0 / 256.0
+    let values: Vec[f64] = Vec.new()
+    var state = seed
+    while values.len() < count:
+        state = state * 48271 % 2147483647
+        values.push(table[state % 256])
+    return values
+
+@cfg(feature = "explicit")
+@inline(never)
+fn inner(a: Vec[f64], b: Vec[f64], left: Int, right: Int, n: Int) -> f64:
+    var i = 0
+    var acc = f64x4.splat(0.0)
+    while i < n:
+        let x = f64x4.load_aligned(a, left + i)
+        let y = f64x4.load_aligned(b, right + i)
+        acc = x.fma(y, acc)
+        i = i + 4
+    return acc.reduce_sum()
+
+@cfg(not(feature = "explicit"))
+@inline(never)
+fn inner(a: Vec[f64], b: Vec[f64], left: Int, right: Int, n: Int) -> f64:
+    var acc = 0.0
+    for i in 0..n:
+        acc = acc + a[left + i] * b[right + i]
+    return acc
+
+# Both kernels receive a transposed right-hand matrix. Transpose is timed.
+fn multiply(a: Vec[f64], b: Vec[f64]) -> Vec[f64]:
+    let bt: Vec[f64] = Vec.new()
+    let c: Vec[f64] = Vec.new()
+    for j in 0..N:
+        for i in 0..N:
+            bt.push(b[i * N + j])
+    for i in 0..N:
+        for j in 0..N:
+            c.push(inner(a, bt, i * N, j * N, N))
+    return c
+
+fn project(m: Vec[f64], x: Vec[f64]) -> Vec[f64]:
+    let y: Vec[f64] = Vec.new()
+    var row = 0
+    while row < N:
+        var acc = 0.0
+        var col = 0
+        while col < N:
+            acc = acc + m[row * N + col] * x[col]
+            col = col + 1
+        y.push(acc)
+        row = row + 1
+    return y
+
+### Dyadic values and the bounds on sums allow exact binary64 comparisons.
+fn verify(a: Vec[f64], b: Vec[f64], c: Vec[f64], seed: Int):
+    let x = generate(seed, N)
+    let expected = project(a, project(b, x))
+    let actual = project(c, x)
+    var row = 0
+    while row < N:
+        assert(expected[row] == actual[row])
+        row = row + 1
+
+fn main():
+    let a = generate(12345, N * N)
+    let b = generate(67890, N * N)
+    let start = monotonic_ns()
+    let c = multiply(a, b)
+    let elapsed = monotonic_ns() - start
+    assert(c.len() == N * N)
+    verify(a, b, c, 13579)
+    verify(a, b, c, 24680)
+    var total = 0.0
+    for value in c:
+        total = total + value
+    let scaled = total * 65536.0
+    assert(scaled == -88328936.0)
+    print(f"matrix_ns={elapsed}")
+    print(f"checksum={scaled}")

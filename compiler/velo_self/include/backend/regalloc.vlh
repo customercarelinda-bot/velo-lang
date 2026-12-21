@@ -1,0 +1,7 @@
+include <backend/scan.vlh>
+class XFunction
+fn x_function(params: Int, slots: Int) -> XFunction
+fn x_inst(f: XFunction, op: Int, a: Int, b: Int, imm: Int) -> Int
+fn x_here(f: XFunction) -> Int
+fn x_patch(f: XFunction, jump: Int, target: Int)
+fn x_allocate(f: XFunction, registers: Int) -> Vec[Int]

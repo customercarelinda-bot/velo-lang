@@ -1,0 +1,9 @@
+@game(title: "VeloPlay / 3D", width: 480, height: 320)
+fn draw(g: Canvas):
+    cam = Camera3D.new()
+    cam.orbit_controller()
+    cam.begin()
+    d3.sun(Vec3(1, -1, 1))
+    Mesh.cube().draw(Vec3(0, 0, 0), rotation: Quat.euler(0.75))
+    g.circle(240.0, 160.0, 4.0, Color.White)
+    std.game.request_close()

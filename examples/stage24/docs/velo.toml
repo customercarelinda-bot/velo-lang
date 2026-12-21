@@ -1,0 +1,6 @@
+[package]
+name = "guide_shapes"
+version = "1.0.0"
+
+[build]
+include_dirs = ["include"]

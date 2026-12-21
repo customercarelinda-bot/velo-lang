@@ -1,0 +1,2 @@
+include <ir.vlh>
+fn optimize(graphs: Vec[IrGraph]) -> Int

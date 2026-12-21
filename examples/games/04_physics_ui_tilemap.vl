@@ -1,0 +1,206 @@
+# 星港调度 / Orbital Dispatch. No external assets.
+from std.game import Window, Canvas, Vec2, RenderTarget, Key, Mouse, Align, input, time
+from std.game.physics import PhysicsWorld, Body
+from std.game.tilemap import TileMap
+from std.game.fx import Tween
+import std.game.fx as fx
+import std.game.ui as ui
+from std.math import floor, sin
+from std.os import env_or
+from std.test import assert
+
+const MINT: Int = 0x62E8CEFF
+const SUN: Int = 0xFFBF61FF
+const SOFT: Int = 0xA9BEDEFF
+const INK: Int = 0x0B172AFF
+
+fn station(g: Canvas) -> TileMap:
+    level = TileMap.from_rows([
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1],
+        [1,0,0,0,1,0,0,0,0,0,0,0,0,1,1,1,0,1],
+        [1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,0,0,0,0,0,0,0,1,0,0,0,0,1],
+        [1,0,0,0,0,0,0,1,1,1,0,0,1,0,0,0,0,1],
+        [1,0,0,0,0,0,0,1,0,0,0,0,1,0,0,1,1,1],
+        [1,0,0,1,1,1,0,1,0,0,1,1,1,0,0,0,0,1],
+        [1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,0,0,0,0,1,0,0,0,1,1,1,1,1,1,0,0,1],
+        [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+    ], 40.0)
+    # Paint one beveled steel panel, then reuse it for every occupied tile.
+    tile = RenderTarget.new(40, 40)
+    g.begin(tile)
+    g.clear_color(0x00000000)
+    g.round_rect(1.0, 1.0, 38.0, 38.0, 6.0, 0x172944FF)
+    g.round_rect(1.0, 1.0, 38.0, 33.0, 6.0, 0x2B466AFF)
+    g.line(7.0, 3.0, 33.0, 3.0, 0x557BA1FF, 2.0)
+    g.circle(8.0, 26.0, 2.0, 0x183451FF)
+    g.circle(32.0, 26.0, 2.0, 0x183451FF)
+    g.end()
+    level.set_tileset(tile.texture(), 1, 1)
+    return level
+
+fn center(cell: Vec2) -> Vec2:
+    return Vec2(60.0 + 40.0 * cell.x, 136.0 + 40.0 * cell.y)
+
+fn draw_route(g: Canvas, path: Vec[Vec2], at: Int, t: Float, moving: Bool):
+    start = center(path[0])
+    var previous = start
+    for cell in path:
+        p = center(cell)
+        if p.x != previous.x or p.y != previous.y:
+            g.line(previous.x, previous.y, p.x, p.y, 0x31ABABFF, 3.0)
+        g.circle(p.x, p.y, 3.5, MINT)
+        previous = p
+    g.circle(start.x, start.y, 12.0, MINT, stroke: 2.0)
+    pulse = Tween.value(11.0, 17.0, 0.5 + 0.5 * sin(time.elapsed() * 4.0), fx.EaseOutQuad)
+    g.circle(previous.x, previous.y, pulse, SUN, stroke: 2.5)
+    g.rect(previous.x - 5.0, previous.y - 5.0, 10.0, 10.0, SUN, rotation: 0.785)
+    a = center(path[at])
+    b = center(path[at + 1])
+    x = a.x + (b.x - a.x) * t
+    y = a.y + (b.y - a.y) * t
+    if moving:
+        fx.trail(x, y, MINT, size: 14.0, life: 0.48)
+    fx.draw(g)
+    g.circle(x, y, 9.0, MINT)
+    g.circle(x, y, 5.0, INK)
+    g.circle(x, y, 2.5, 0xFFFFFFFF)
+
+fn draw_box(g: Canvas, box: Body):
+    p = box.position()
+    r = box.rotation()
+    g.round_rect(p.x - 15.0, p.y - 15.0, 30.0, 30.0, 5.0, SUN, rotation: r)
+    g.rect(p.x - 10.0, p.y - 10.0, 20.0, 20.0, 0x904426FF, stroke: 2.0, rotation: r)
+    g.rect(p.x - 12.0, p.y - 1.0, 24.0, 2.0, 0x904426FF, rotation: r + 0.785)
+    g.rect(p.x - 12.0, p.y - 1.0, 24.0, 2.0, 0x904426FF, rotation: r - 0.785)
+
+fn main():
+    test = env_or("VELOPLAY_GAMEPLAY_TEST", "") == "1"
+    window = Window.open("VeloPlay  /  星港调度", width: 1120, height: 700, fps: 60, resizable: false)
+    defer:
+        window.close()
+    g = window.canvas()
+    world = PhysicsWorld(gravity: Vec2(0, 980))
+    level = station(g)
+    walls = level.colliders(world, 40.0, 116.0)
+    box = world.dynamic_box(380.0, 186.0, 30.0, 30.0, restitution: 0.89, friction: 0.32)
+    grid = level.grid()
+    start = Vec2(1, 9)
+    var route = grid.find_path(start, Vec2(16, 1))
+    assert(route.len() > 2 and walls > 0)
+    var running = false
+    var started = false
+    var debug = false
+    var speed = 1.0
+    var hp = 100.0
+    var frame = 0
+    var at = 0
+    var t = 0.0
+    var bounces = 0
+    var changed = false
+    var moved_after_change = false
+    var peak = 0
+    while window.next_frame():
+        if input.pressed(Key.Escape):
+            break
+        g.clear_color(0x091325FF)
+        g.text("V E L O P L A Y    /    0 4", 40.0, 22.0, 16.0, MINT)
+        g.text("星港调度", 37.0, 41.0, 40.0)
+        g.text("ORBITAL   DISPATCH", 222.0, 59.0, 18.0, SOFT)
+        g.text(f"A*    /    {route.len() - 1} 步", 755.0, 54.0, 21.0, MINT, align: Align.Right)
+        ui.panel(792, 36, 288, 560)
+        g.text("调度台", 818.0, 58.0, 25.0)
+        var caption = "开始游戏"
+        if running:
+            caption = "暂停"
+        elif started:
+            caption = "继续"
+        if ui.button(caption, 818, 112, 236, 48) or input.pressed(Key.Space) or (test and frame == 6):
+            running = not running
+            started = true
+        if ui.button("重新投放", 818, 180, 236, 40, color: 0x294565FF) or input.pressed(Key.R):
+            box.set_position(Vec2(380, 186))
+            box.set_velocity(Vec2(0, 0))
+            box.set_rotation(0.0)
+            hp = 100.0
+            bounces = 0
+            started = true
+            running = true
+            fx.burst(380.0, 186.0, SUN)
+        g.text("货箱耐久", 818.0, 249.0, 17.0, SOFT)
+        g.text(f"反弹  {bounces}", 1054.0, 249.0, 17.0, SUN, align: Align.Right)
+        ui.health_bar(818, 280, 236, 12, hp, 100, SUN)
+        speed = ui.slider("模拟速度", 818, 315, 236, speed, 0.2, 1.8)
+        debug = ui.checkbox("碰撞线框", 818, 383, debug)
+        steer = ui.joystick(870, 500, 52)
+        g.text("拖动摇杆", 944.0, 468.0, 18.0)
+        g.text("控制货箱", 944.0, 497.0, 18.0, SOFT)
+        if running:
+            time.scale = speed
+        else:
+            time.scale = 0.0
+        if (not test and input.mouse_pressed(Mouse.Left)) or (test and frame == 50):
+            mouse = input.mouse_pos()
+            var goal = Vec2(floor((mouse.x - 40.0) / 40.0), floor((mouse.y - 116.0) / 40.0))
+            if test:
+                goal = Vec2(14, 8)
+            next_path = grid.find_path(start, goal)
+            if next_path.len() > 1:
+                route = next_path
+                at = 0
+                t = 0.0
+                changed = true
+                moved_after_change = false
+                fx.clear()
+                dst = center(goal)
+                fx.burst(dst.x, dst.y, SUN)
+        while window.fixed_step():
+            if running:
+                if steer.x != 0.0 or steer.y != 0.0:
+                    box.set_velocity(Vec2(steer.x * 220.0, steer.y * 220.0))
+                before = box.velocity()
+                world.step(time.fixed_dt())
+                after = box.velocity()
+                if before.y > 90.0 and after.y < -30.0:
+                    bounces = bounces + 1
+                    hp = max(0.0, hp - 8.0)
+                    p = box.position()
+                    fx.burst(p.x, p.y + 14.0, SUN, count: 16, speed: 105.0)
+        if running:
+            t = t + time.dt() * 6.0
+            while t >= 1.0:
+                t = t - 1.0
+                at = at + 1
+                if changed:
+                    moved_after_change = true
+                if at + 1 >= route.len():
+                    at = 0
+                    fx.clear()
+                    fx.burst(100.0, 496.0, MINT)
+        ui.panel(32, 108, 736, 496, INK)
+        var gy = 176.0
+        while gy < 556.0:
+            var gx = 100.0
+            while gx < 720.0:
+                g.rect(gx - 1.0, gy - 1.0, 2.0, 2.0, 0x203855FF)
+                gx = gx + 40.0
+            gy = gy + 40.0
+        visible = level.draw(g, 40.0, 116.0)
+        draw_route(g, route, at, t, running)
+        draw_box(g, box)
+        if debug or (test and frame > 110):
+            world.debug_draw(g)
+        ui.dialog_box("点击空地重算航线，青色信标沿最短路径巡航。", 40, 618, 720, 48, cps: 30)
+        g.text("空格  开始 / 暂停     ESC  退出", 795.0, 630.0, 17.0, SOFT)
+        peak = max(peak, fx.count())
+        window.present()
+        frame = frame + 1
+        if test and frame == 165:
+            assert(changed and bounces > 0 and peak > 0 and visible > walls)
+            goal_cell = route[route.len() - 1]
+            assert(goal_cell.x == 14.0 and goal_cell.y == 8.0 and moved_after_change)
+            println(f"gameplay ok  walls={walls}  tiles={visible}  bounces={bounces}  path={route.len()}  peak={peak}")
+            break

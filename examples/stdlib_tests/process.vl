@@ -1,0 +1,14 @@
+import std.process as process
+import std.cli as cli
+from std.test import assert, assert_eq
+
+fn main():
+    match process.args():
+        case Ok(values):
+            expected = cli.args()
+            assert_eq(values.len(), expected.len())
+            for i in 0..values.len():
+                assert_eq(values[i], expected[i])
+        case Err(_):
+            assert(false)
+    print("std.process ok")

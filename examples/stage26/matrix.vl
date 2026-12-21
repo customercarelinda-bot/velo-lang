@@ -1,0 +1,34 @@
+# Dense signed integer multiplication. A, B and C use row-major storage.
+# Transpose B once so that each dot product reads two contiguous rows.
+fn multiply(a: Vec[Int], b: Vec[Int], n: Int) -> Vec[Int]:
+    var bt = Vec[Int].new()
+    for j in 0..n:
+        for k in 0..n:
+            bt.push(b[k * n + j])
+    var c = Vec[Int].new()
+    for i in 0..n:
+        for j in 0..n:
+            var sum = 0
+            for k in 0..n:
+                sum = sum + a[i * n + k] * bt[j * n + k]
+            c.push(sum)
+    return c
+
+fn main():
+    let n = 96
+    var a = Vec[Int].new()
+    var b = Vec[Int].new()
+    for i in 0..n:
+        for j in 0..n:
+            a.push((13 * i + 19 * j + 7) % 97 - 48)
+            b.push((23 * i + 11 * j + 3) % 89 - 44)
+    let c = multiply(a, b, n)
+    var trace = 0
+    var checksum = 0
+    for i in 0..n:
+        trace = trace + c[i * n + i]
+        for j in 0..n:
+            let index = i * n + j
+            checksum = checksum + (index + 1) * c[index]
+    print(trace)
+    print(checksum)

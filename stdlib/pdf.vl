@@ -1,0 +1,36 @@
+### Read text objects in page order. Scanned images require separate OCR.
+@extern("velo_std_pdf_extract_text")
+pub fn extract_text(path: String) -> Result[String, String]
+
+@extern("velo_std_pdf_page_count")
+pub fn page_count(path: String) -> Result[Int, String]
+
+@extern("velo_std_pdf_new")
+fn new_doc() -> PdfDoc
+
+@extern("velo_std_pdf_add_page")
+fn add(doc: PdfDoc, width: Int, height: Int) -> PdfDoc
+
+@extern("velo_std_pdf_draw_text")
+fn draw(doc: PdfDoc, text: String, x: Int, y: Int, size: Int) -> PdfDoc
+
+@extern("velo_std_pdf_save")
+fn write_doc(doc: PdfDoc, path: String) -> Result[Unit, String]
+
+impl PdfDoc:
+    ### Build a document. Chained calls update and return the same handle.
+    pub fn new() -> PdfDoc:
+        return new_doc()
+
+    ### Add a page in PDF points. Defaults to portrait A4.
+    pub fn add_page(ref self, width: Int = 595, height: Int = 842) -> PdfDoc:
+        return add(self, width, height)
+
+    ### Draw from a baseline measured in points from the bottom left of the current page.
+    ### Non-ASCII text uses the bundled Smiley Sans font. No shaping or automatic wrapping.
+    pub fn draw_text(ref self, text: String, x: Int = 48, y: Int = 790, size: Int = 14) -> PdfDoc:
+        return draw(self, text, x, y, size)
+
+    ### Reports invalid dimensions, missing pages or glyphs, and file errors.
+    pub fn save(ref self, path: String) -> Result[Unit, String]:
+        return write_doc(self, path)

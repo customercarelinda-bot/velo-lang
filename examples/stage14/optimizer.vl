@@ -1,0 +1,28 @@
+# 循环访问连续数组。归纳变量只取 0 到 N-1。
+struct Totals:
+    sum: Int
+    weighted: Int
+
+@inline(always)
+fn scale(value: Int, factor: Int) -> Int:
+    return value * factor
+
+@inline(never)
+fn checksum[const N: usize](data: Array[Int, N], factor: Int) -> Int:
+    var totals = Totals(0, 0)
+    for i in 0..data.len():
+        let value = data[i]
+        totals.sum = totals.sum + value
+        totals.weighted = totals.weighted + scale(value, factor)
+    return totals.sum + totals.weighted
+
+# 独立的动态下标没有区间证明，在默认安全模式下保留边界检查。
+@inline(never)
+fn lookup(index: Int) -> Int:
+    let items: Array[Int, 4] = [2, 4, 6, 8]
+    return items[index]
+
+fn main():
+    let items: Array[Int, 4] = [2, 4, 6, 8]
+    print(checksum(items, 3))
+    print(lookup(2))

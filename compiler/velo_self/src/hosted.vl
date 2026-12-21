@@ -1,0 +1,191 @@
+include <hosted.vlh>
+include <backend/ssa.vlh>
+include <backend/wasm_emit.vlh>
+include <loader.vlh>
+include <parser.vlh>
+include <opt.vlh>
+import std.cli as boot_cli
+import std.str as boot_text
+
+### Only the packed snapshot crosses the arena lifetime. No individual AST
+### node, cursor or child link owns a reference-counted allocation.
+@noarc
+fn boot_parse(kinds: Vec[Int], words: Vec[String], primary: Int) -> Vec[Int]:
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        let root = parse_source(kinds, words, nodes, errors, primary)
+        var result: Vec[Int] = Vec.new()
+        if errors.len() > 0:
+            result.push(errors.len())
+            for index in errors:
+                result.push(index)
+        else:
+            for word in nodes:
+                result.push(word)
+            result[7] = root
+        return move result
+
+fn boot_error(unit: SourceUnit, index: Int, message: String, help: String, color: Bool):
+    let ts = unit.tokens
+    var pos = index
+    if pos >= ts.kinds.len():
+        pos = ts.kinds.len() - 1
+    var file = unit.offsets.len() - 1
+    while file > 0 and unit.offsets[file] > pos:
+        file = file - 1
+    let text = unit.texts[file]
+    diagnostic(unit.paths[file], text, source_span(text, ts.starts[pos], ts.ends[pos]), message, help, color)
+
+fn boot_run(path: String, dirs: Vec[String], mode: String, color: Bool, output: String) -> Int:
+    let dump = mode == "--dump"
+    let unit = load_unit(path, dirs, mode != "--tokens" and mode != "--ast", color)
+    let t = unit.tokens
+    if dump or mode == "--tokens":
+        let raw = unit.original
+        for i in 0..raw.kinds.len():
+            print(f"T\t{raw.kinds[i]}\t{raw.starts[i]}\t{raw.ends[i]}\t{ir_escape(raw.values[i])}")
+    if unit.failures > 0:
+        return 1
+    if mode == "--tokens":
+        return 0
+    var primary = unit.primary
+    if boot_text.ends_with(path, ".vlh"):
+        primary = 0
+    let a = boot_parse(t.kinds, t.words, primary)
+    if a[0] != 0:
+        for k in 1..a.len():
+            boot_error(unit, a[k], "语法错误 / Unexpected token", "检查表达式、缩进和分隔符", color)
+        return 1
+    if dump or mode == "--ast":
+        print(f"A\t{a[7]}")
+        var i = 8
+        while i < a.len():
+            print(f"N\t{i}\t{a[i]}\t{a[i+1]}\t{a[i+2]}\t{a[i+3]}\t{a[i+4]}\t{a[i+5]}\t{a[i+6]}\t{a[i+7]}")
+            i = i + 8
+    if mode == "--ast":
+        return 0
+    let s = analyze_file(t.words, t.kinds, a, a[7], path)
+    if dump or mode == "--types":
+        var n = 8
+        while n < a.len():
+            if s.types[n] != "" or s.known[n] != 0 or s.borrows[n] != 0:
+                print(f"Y\t{n}\t{ir_escape(s.types[n])}\t{s.borrows[n]}\t{s.known[n]}\t{s.values[n]}\t{ir_escape(s.constants[n])}")
+            n = n + 8
+        for instance in s.instances:
+            print(f"G\t{ir_escape(instance)}")
+    for i in 0..s.errors.len():
+        if dump:
+            print(f"D\t{s.errors[i]}\t{ir_escape(s.messages[i])}")
+        else:
+            boot_error(unit, s.errors[i], s.messages[i], "检查作用域、参数类型和所有权", color)
+    if s.errors.len() > 0:
+        return 1
+    if mode == "--types":
+        return 0
+    let graphs = lower(t, a, s, a[7])
+    if mode != "--raw-ir":
+        let invalid = optimize(graphs)
+        if invalid >= 0:
+            boot_error(unit, invalid, "优化后 SSA 无效 / Invalid dominance", "检查 phi 操作数和前驱", color)
+            return 1
+    for g in graphs:
+        if not ir_verify(g):
+            boot_error(unit, g.position, "无效 SSA / Invalid SSA", "检查控制流与所有权", color)
+            return 1
+        if mode != "--check" and output == "":
+            ir_dump(g)
+    if output != "":
+        var image = ir_ints()
+        if mode == "wasm32-wasi":
+            image = wasm_emit_named(graphs, t.words)
+        else:
+            image = ssa_emit_source(graphs, t.words, a)
+        if image.len() == 0:
+            return 1
+        if nt_write(nt_bytes(output), image) != 0:
+            print(f"cannot write {output}")
+            return 1
+        return 0
+    if mode == "--check":
+        print(f"OK {path} ({unit.paths.len()} files, {graphs.len()} functions)")
+    return 0
+
+fn boot_build(args: Vec[String]) -> Int:
+    let dirs = Vec[String].new()
+    var mode = "windows-x86_64"
+    var output = ""
+    var source = ""
+    var i = 1
+    while i < args.len():
+        let arg = args[i]
+        i = i + 1
+        if arg == "--ssa" or arg == "-O3":
+            continue
+        if arg == "-I" and i < args.len():
+            dirs.push(args[i])
+            i = i + 1
+        elif arg == "-o" and i < args.len():
+            output = f"{args[i]}"
+            i = i + 1
+        elif arg == "--target" and i < args.len():
+            mode = args[i]
+            i = i + 1
+        elif source == "" and not boot_text.starts_with(arg, "-"):
+            source = arg
+        else:
+            print(f"unexpected argument {arg}")
+            return 2
+    if mode != "wasm32-wasi" and mode != "windows-x86_64":
+        print(f"unsupported target {mode}")
+        return 2
+    if output == "":
+        output = "a.exe"
+        if mode == "wasm32-wasi":
+            output = "a.wasm"
+    if source == "" or source == output:
+        print("specify a source file and a distinct output")
+        return 2
+    return boot_run(source, dirs, mode, true, output)
+
+fn hosted_main():
+    let args = boot_cli.args()
+    if args.len() > 0 and args[0] == "build":
+        for option in args:
+            if option == "--ssa" or option == "wasm32-wasi":
+                std.os.exit(boot_build(args))
+                return
+        native_main()
+        return
+    let dirs: Vec[String] = Vec.new()
+    let paths: Vec[String] = Vec.new()
+    var color = true
+    var mode = "--check"
+    var i = 0
+    while i < args.len():
+        let arg = args[i]
+        if arg == "-I" and i + 1 < args.len():
+            i = i + 1
+            dirs.push(args[i])
+        elif arg == "--no-color":
+            color = false
+        elif arg == "--tokens" or arg == "--ast" or arg == "--types" or arg == "--ir" or arg == "--raw-ir" or arg == "--dump" or arg == "--check":
+            mode = arg
+        elif boot_text.starts_with(arg, "-"):
+            print("velo_self build <source|project> [-O3] [-o output] [--ssa | --target wasm32-wasi | --emit-obj]")
+            print("velo-self [--tokens|--ast|--types|--raw-ir|--ir|--check|--dump] [--no-color] [-I dir] file.vl ...")
+            if arg != "--help":
+                std.os.exit(2)
+            return
+        else:
+            paths.push(arg)
+        i = i + 1
+    if paths.len() == 0:
+        print("velo-self: specify a .vl or .vlh source file (see --help)")
+        std.os.exit(2)
+    var status = 0
+    for path in paths:
+        if boot_run(path, dirs, mode, color, "") != 0:
+            status = 1
+    if status != 0:
+        std.os.exit(status)

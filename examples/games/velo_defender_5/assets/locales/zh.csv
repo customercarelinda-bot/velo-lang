@@ -1,0 +1,85 @@
+key,value
+brand,长 夜 守 望
+play,开始战役
+settings,游戏设置
+scores,本地高分榜
+pick,选择防线
+level0,风铃草原
+level1,熔火峡谷
+level2,极光冰原
+info0,绿谷初战 · 狼群来袭
+info1,险峻曲径 · 重甲军团
+info2,霜夜决战 · 魔王降临
+boss0,裂角领主
+boss1,熔岩暴君
+boss2,长夜魔王
+coins,王国金币
+supply,补给
+boost,初始资金 +15
+max,已满级
+lock,通关前一关解锁
+win,防守成功
+lose,灯塔陷落
+won,三座灯塔重燃，长夜已尽
+lost,优先守住弯道，试试冰塔搭配火炮
+back,返回
+pause,暂停
+resume,继续战斗
+restart,重新挑战
+home,回主菜单
+next,下一关
+sound,音量
+lang,语言
+shake,屏幕震动
+on,开启
+off,关闭
+wave,波次
+kill,击败
+hp,灯塔
+gold,资金
+score,分数
+clear,已通关
+empty,完成一场战斗即可记录分数
+ranger,游侠塔
+mortar,火炮塔
+frost,寒霜塔
+falcon,鹰眼
+volley,连弩
+marksman,神射
+gale,疾风
+quake,重炮
+nova,星爆
+inferno,炼狱
+sunfire,日炎
+rime,雾凇
+shard,冰锥
+blizzard,暴雪
+lance,寒冰枪
+type0,单体 · 速射
+type1,爆炸 · 群攻
+type2,减速 · 控场
+path0,射程与威力
+path1,连续速射
+path2,重型炮弹
+path3,扩大爆炸范围
+path4,强化减速
+path5,冰晶伤害
+build,部署防御塔
+upgrade,选择升级路线
+sell,拆除
+close,取消选择
+meteor,天火
+aim,点击地面释放天火
+go,迎击下一波
+start,开始迎战
+ready,点选右侧塔牌，再点地图上的 + 建造。点击已建塔可升级。
+hint,点击天火，再选择目标区域。空格暂停。
+poor,资金不足，击败敌人可获得资金
+boss,首领
+rage,狂暴
+warn,存档不可用，本次进度仅在内存中保留
+speed,速度
+defend,守住灯塔
+full,全屏
+pauseinfo,防线已暂停
+supplyhint,每级补给提高所有关卡的初始资金

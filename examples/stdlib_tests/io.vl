@@ -1,0 +1,46 @@
+from std.io import FastScanner, FastWriter, BufferedReader, BufferedWriter, println
+from std.test import assert, assert_eq
+
+fn main():
+    try:
+        sc = FastScanner.from_string("7 -2 4 5 -9 12 8 1")
+        a, b, c, d = sc.next_i64(4)
+        pair = sc.next_i64(count: 2)
+        e, f = pair
+        fast = FastWriter.memory()
+        fast.write_i64(a + b + c + d)
+        fast.write(" ")
+        fast.writeln_i64(e * f + sc.next_i64() + sc.next_i64(1))
+        fast.flush()
+        assert_eq(fast.contents(), "14 -99\n")
+        let scan = FastScanner.from_string("  -4 5 41\tVelo 2.5\r\nbad 9")
+        let values = scan.ints(3)
+        assert_eq(values[0] + values[1] + values[2], 42)
+        assert_eq(scan.next_string(), "Velo")
+        assert(scan.next_float() == 2.5)
+        match scan.try_int():
+            case Err(message):
+                assert(message != "")
+            case Ok(_):
+                assert(false)
+        assert(scan.next_uint() == 9)
+        match scan.try_string()?:
+            case none:
+                assert(true)
+            case Some(_):
+                assert(false)
+        let reader = BufferedReader.from_string("abc\r\n\n中文")
+        let lines = reader.lines()?
+        assert_eq(lines.len(), 3)
+        assert_eq(lines[1], "")
+        assert_eq(lines[2], "中文")
+        let out = BufferedWriter.memory()
+        out.write("answer=")?
+        out.write_int(-42)?
+        out.writeln("!")?
+        out.flush()?
+        assert_eq(out.contents()?, "answer=-42!\n")
+    catch message:
+        print(message)
+        assert(false)
+    println("std.io ok")

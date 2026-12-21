@@ -1,0 +1,183 @@
+from std.game import Vec2, Canvas, Texture
+from std.game.physics import PhysicsWorld
+
+### Row-major orthogonal map. Each nonzero tile is drawable. Layers are zero-based.
+pub struct TileMap:
+    pub id: Int
+
+### Grid with non-negative entry costs. A cost of zero marks an obstacle.
+pub struct Grid:
+    pub id: Int
+
+### Read-only distance and direction snapshot for one destination.
+pub struct FlowField:
+    pub id: Int
+
+@extern("velo_game_tile_rows")
+fn tile_rows(rows: Vec[Vec[Int]], size: Float, costs: Bool) -> Int
+
+@extern("velo_game_tile_add")
+fn tile_add(id: Int, rows: Vec[Vec[Int]], name: String) -> Int
+
+@extern("velo_game_tile_load")
+fn tile_load(value: String, size: Float, file: Bool) -> Int
+
+@extern("velo_game_tile_info")
+fn tile_info(id: Int, layer: Int, field: Int) -> Int
+
+@extern("velo_game_tile_name")
+fn tile_name(id: Int, layer: Int) -> String
+
+@extern("velo_game_tile_get")
+fn tile_get(id: Int, layer: Int, x: Int, y: Int) -> Int
+
+@extern("velo_game_tile_set")
+fn tile_set(id: Int, layer: Int, x: Int, y: Int, tile: Int)
+
+@extern("velo_game_tile_show")
+fn tile_show(id: Int, layer: Int, visible: Bool)
+
+@extern("velo_game_tile_sheet")
+fn tile_sheet(id: Int, texture: Int, cols: Int, rows: Int)
+
+@extern("velo_game_tile_draw")
+fn tile_draw(id: Int, x: Float, y: Float, color: Int, gap: Float, layer: Int) -> Int
+
+@extern("velo_game_tile_colliders")
+fn tile_colliders(id: Int, world: Int, x: Float, y: Float, layer: Int, solid: Int) -> Int
+
+@extern("velo_game_tile_grid")
+fn tile_grid(id: Int, layer: Int, solid: Int) -> Int
+
+@extern("velo_game_grid_blocked")
+fn grid_blocked(id: Int, x: Int, y: Int) -> Bool
+
+@extern("velo_game_grid_cost")
+fn grid_cost(id: Int, x: Int, y: Int, cost: Int)
+
+@extern("velo_game_grid_path")
+fn grid_path(id: Int, sx: Float, sy: Float, gx: Float, gy: Float) -> Vec[Float]
+
+@extern("velo_game_grid_flow")
+fn grid_flow(id: Int, x: Float, y: Float) -> Int
+
+@extern("velo_game_flow_axis")
+fn flow_axis(id: Int, x: Float, y: Float, axis: Int) -> Float
+
+@extern("velo_game_flow_distance")
+fn flow_distance(id: Int, x: Float, y: Float) -> Int
+
+@extern("velo_game_tile_free")
+fn tile_free(id: Int, kind: Int)
+
+impl TileMap:
+    pub fn from_rows(rows: Vec[Vec[Int]], tile_size: Float = 32.0) -> Self:
+        return TileMap(tile_rows(rows, tile_size, false))
+
+    ### Append a layer at the map origin and return its zero-based index.
+    pub fn add_layer(ref self, rows: Vec[Vec[Int]], name: String = "tiles") -> Int:
+        return tile_add(self.id, rows, name)
+
+    ### Load JSON rows or an orthogonal Tiled TMJ/TMX map. File dimensions override tile_size.
+    pub fn load(path: String, tile_size: Float = 32.0) -> Self:
+        return TileMap(tile_load(path, tile_size, true))
+
+    pub fn from_json(source: String, tile_size: Float = 32.0) -> Self:
+        return TileMap(tile_load(source, tile_size, false))
+
+    pub fn layers(ref self) -> Int:
+        return tile_info(self.id, 0, 0)
+
+    pub fn width(ref self, layer: Int = 0) -> Int:
+        return tile_info(self.id, layer, 1)
+
+    pub fn height(ref self, layer: Int = 0) -> Int:
+        return tile_info(self.id, layer, 2)
+
+    pub fn layer_name(ref self, layer: Int) -> String:
+        return tile_name(self.id, layer)
+
+    pub fn get(ref self, x: Int, y: Int, layer: Int = 0) -> Int:
+        return tile_get(self.id, layer, x, y)
+
+    pub fn set(ref self, x: Int, y: Int, tile: Int, layer: Int = 0):
+        tile_set(self.id, layer, x, y, tile)
+
+    pub fn show(ref self, layer: Int, visible: Bool = true):
+        tile_show(self.id, layer, visible)
+
+    ### Use a single atlas. Tile 1 is the top-left frame.
+    pub fn set_tileset(ref self, texture: Texture, cols: Int, rows: Int):
+        tile_sheet(self.id, texture.id, cols, rows)
+
+    ### Draw visible cells on the active Canvas. Returns the submitted tile count.
+    pub fn draw(ref self, g: Canvas, x: Float = 0.0, y: Float = 0.0, color: Int = 4294967295, gap: Float = 0.0, layer: Int = -1) -> Int:
+        return tile_draw(self.id, x, y, color, gap, layer)
+
+    ### Build merged static bodies once. Solid 0 selects all non-empty cells.
+    pub fn colliders(ref self, world: PhysicsWorld, x: Float = 0.0, y: Float = 0.0, layer: Int = 0, solid: Int = 0) -> Int:
+        return tile_colliders(self.id, world.id, x, y, layer, solid)
+
+    ### Navigation snapshot. Solid 0 selects all non-empty cells.
+    pub fn grid(ref self, layer: Int = 0, solid: Int = 0) -> Grid:
+        return Grid(tile_grid(self.id, layer, solid))
+
+    pub fn release(ref self):
+        tile_free(self.id, 0)
+
+impl Grid:
+    pub fn from_costs(rows: Vec[Vec[Int]]) -> Self:
+        return Grid(tile_rows(rows, 1.0, true))
+
+    pub fn blocked(ref self, x: Int, y: Int) -> Bool:
+        return grid_blocked(self.id, x, y)
+
+    pub fn set_cost(ref self, x: Int, y: Int, cost: Int):
+        grid_cost(self.id, x, y, cost)
+
+    ### Four-way A* in cell coordinates. Both endpoints are included. Empty if unreachable.
+    ### ```velo @test
+    ### from std.game import Vec2
+    ### from std.game.tilemap import Grid
+    ### from std.test import assert_eq
+    ### let map = Grid.from_costs([[1, 0, 1], [1, 1, 1]])
+    ### let path = map.find_path(Vec2(0.0, 0.0), Vec2(2.0, 0.0))
+    ### assert_eq(path.len(), 5)
+    ### ```
+    pub fn find_path(ref self, start: Vec2, goal: Vec2) -> Vec[Vec2]:
+        let xy = grid_path(self.id, start.x, start.y, goal.x, goal.y)
+        let path: Vec[Vec2] = Vec.new()
+        var i = 0
+        while i < xy.len():
+            path.push(Vec2(xy[i], xy[i + 1]))
+            i = i + 2
+        return path
+
+    ### Compute a shared reverse shortest-path tree for many agents.
+    pub fn flow(ref self, goal: Vec2) -> FlowField:
+        return FlowField(grid_flow(self.id, goal.x, goal.y))
+
+    pub fn release(ref self):
+        tile_free(self.id, 1)
+
+impl FlowField:
+    ### Unit step toward the goal, or zero at the goal and unreachable cells.
+    pub fn direction(ref self, cell: Vec2) -> Vec2:
+        return Vec2(flow_axis(self.id, cell.x, cell.y, 0), flow_axis(self.id, cell.x, cell.y, 1))
+
+    ### Remaining weighted distance, or -1 when the cell cannot reach the goal.
+    pub fn distance(ref self, cell: Vec2) -> Int:
+        return flow_distance(self.id, cell.x, cell.y)
+
+    pub fn release(ref self):
+        tile_free(self.id, 2)
+
+### Assign traversal costs to arbitrary terrain values once before A* or flow queries.
+pub fn terrain_grid[T](rows: Vec[Vec[T]], weight: fn(T) -> Int) -> Grid:
+    let costs: Vec[Vec[Int]] = Vec.new()
+    for row in rows:
+        let line: Vec[Int] = Vec.new()
+        for cell in row:
+            line.push(weight(cell))
+        costs.push(line)
+    return Grid.from_costs(costs)

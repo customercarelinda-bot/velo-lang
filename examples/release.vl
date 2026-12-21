@@ -1,0 +1,13 @@
+from std.cli import parse_args
+from std.math import gcd
+from std.test import assert_eq
+
+### Verify an installed toolchain with both JIT and AOT.
+fn main():
+    let name = parse_args().value_or("name", "Velo")
+    let value = gcd(84, 126)
+    print(f"Hello, {name}! gcd = {value}")
+
+@test
+fn packaged_math():
+    assert_eq(gcd(84, 126), 42)

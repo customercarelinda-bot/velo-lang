@@ -1,0 +1,13 @@
+from std.path import path, join
+import std.fs as fs
+import std.os as os
+from std.test import assert_eq
+
+fn main():
+    root = path("relative")
+    first = join(root, "目录")
+    assert_eq(first.value, fs.join("relative", "目录"))
+    assert_eq(first.join("a.vl").value, fs.join(first.value, "a.vl"))
+    assert_eq(join(first, os.temp_dir()).value, os.temp_dir())
+    assert_eq(f"{root}", "relative")
+    print("std.path ok")

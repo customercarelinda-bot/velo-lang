@@ -1,0 +1,10 @@
+@inline(never)
+fn checksum(values: Vec[Int]) -> Int:
+    var digest = 0
+    for i in 0..values.len():
+        digest = (digest + (i + 1) * values[i]) % 1000000007
+    return digest
+
+data = scan.i64(input_int())
+sort(data)
+println(checksum(data))

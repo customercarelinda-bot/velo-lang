@@ -1,0 +1,27 @@
+@cfg(all(os = "windows", arch = "x86_64"))
+@export("windows_entry")
+fn platform() -> Int:
+    return 1
+
+@cfg(all(os = "linux", arch = "x86_64"))
+@export("linux_entry")
+fn platform() -> Int:
+    return 2
+
+@cfg(all(os = "macos", arch = "aarch64"))
+@export("macos_entry")
+fn platform() -> Int:
+    return 3
+
+@cfg(all(os = "wasi", arch = "wasm32"))
+@export("wasi_entry")
+fn platform() -> Int:
+    return 4
+
+@cfg(all(os = "unknown", arch = "wasm32"))
+@export("browser_entry")
+fn platform() -> Int:
+    return 5
+
+fn main():
+    print(platform())

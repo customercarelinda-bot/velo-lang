@@ -1,0 +1,18 @@
+from std.ai import FSM
+from std.test import assert
+
+fn brain() -> FSM:
+    let f = FSM.new("fall")
+    f.on("fall", "blocked", "swerve").on("fall", "clear", "dive")
+    f.on("swerve", "aligned", "dive")
+    return f
+
+fn main():
+    let a = brain()
+    let b = brain()
+    assert(a.send("aligned") == "fall")
+    assert(a.send("blocked") == "swerve")
+    assert(b.state() == "fall")
+    assert(a.send("aligned") == "dive")
+    assert(b.send("clear") == "dive")
+    print(f"routes {a.state()} {b.state()}")

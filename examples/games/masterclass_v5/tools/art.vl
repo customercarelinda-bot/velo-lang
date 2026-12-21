@@ -1,0 +1,29 @@
+import std.fs
+from std.img import Image
+from std.test import assert
+
+fn main():
+    try:
+        fs.create_dir_all("assets")?
+    catch reason:
+        print(reason)
+        assert(false)
+    let pilot = Image.new(64, 64)
+    for i in 0..12:
+        pilot.draw_rect(30 - i * 2, 5 + i * 4, 4 + i * 4, 4, 0x64EBDAFF)
+    pilot.draw_rect(25, 28, 14, 21, 0x174874FF)
+    pilot.draw_rect(29, 24, 6, 13, 0xFFFFFFFF)
+    pilot.draw_rect(28, 53, 8, 7, 0xFFCB68FF)
+    let star = Image.new(64, 64)
+    star.draw_circle(32, 32, 27, 0xFF574B66)
+    star.draw_circle(32, 32, 20, 0xFF8052FF)
+    for i in 0..12:
+        star.draw_rect(30 - i, 13 + i, 4 + i * 2, 38 - i * 2, 0xFFF3BFFF)
+    let atlas = Image.new(128, 64)
+    atlas.paste(pilot, 0, 0).paste(star, 64, 0).save("assets/sky.png")
+    let badge = Image.new(64, 64, 0x101936FF).paste(pilot, 0, 0)
+    badge.save_ico("app.ico", [16, 32, 48, 64])
+    let check = Image.open("assets/sky.png")
+    assert(check.width() == 128 and check.height() == 64)
+    assert(check.get_pixel(96, 32) == 0xFFF3BFFF)
+    print(f"atlas {check.width()}x{check.height()}")

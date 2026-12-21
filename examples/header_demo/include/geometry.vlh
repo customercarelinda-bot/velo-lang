@@ -1,0 +1,24 @@
+### Coordinate types and operations provided by src/geometry.vl.
+struct Point
+
+fn norm_squared(p: Point) -> Int
+
+comptime fn square[T](x: T) -> T:
+    return x * x
+
+const UNIT: Int = square(2)
+
+@inline
+fn scale(x: Int) -> Int:
+    return x * UNIT
+
+macro scaled(x) = scale(x)
+
+macro show_distance(p):
+    let result = norm_squared(p)
+    print(result)
+
+@cfg(feature = "simd")
+const MODE: String = "simd"
+@cfg(not(feature = "simd"))
+const MODE: String = "scalar"

@@ -1,0 +1,31 @@
+variant	case	function	retain	release	get	set	len	record_new	marker	pc	call_free_cycle_instructions
+before	map	lookup	10	14	0	0	0	2		-	-
+before	io	main	19	20	0	0	0	0		-	-
+before	strings	main	9	18	0	0	0	0		-	-
+before	sort	checksum	10	10	9	0	1	0	*8]	-	-
+before	stencil	neighbors	4	4	3	0	4	0	*8]	-	-
+before	dot	inner	2	2	2	0	4	0	vmulpd	0x382	37
+before	scratch	scratch	1	2	1	0	1	0	vpaddq	-	-
+before	prefix	prefix	2	2	1	1	2	0	vpaddq	-	-
+before	matrix	multiply	4	4	3	1	4	0	vmulpd	-	-
+before	tail	reduce	0	0	0	0	0	0	imul	0xcb	34
+after	map	lookup	0	2	0	0	0	0		-	-
+after	io	main	1	2	0	0	0	0		-	-
+after	strings	main	0	9	0	0	0	0		-	-
+after	sort	checksum	0	0	1	0	0	0	*8]	0x4ba	261
+after	stencil	neighbors	0	0	3	0	0	0	*8]	0x41a	181
+after	dot	inner	0	0	0	0	0	0	vmulpd	0x3f0	65
+after	scratch	scratch	0	0	9	0	0	0	vpaddq	0x5c9	84
+after	prefix	prefix	1	1	0	1	0	0	vpaddq	0x334	50
+after	matrix	multiply	1	1	0	1	0	0	vmulpd	0x602	40
+after	tail	reduce	0	0	0	0	0	0	imul	0xcb	34
+fast	map	lookup	0	2	0	0	0	0		-	-
+fast	io	main	1	2	0	0	0	0		-	-
+fast	strings	main	0	9	0	0	0	0		-	-
+fast	sort	checksum	0	0	1	0	0	0	*8]	0x4ba	261
+fast	stencil	neighbors	0	0	3	0	0	0	*8]	0x41a	181
+fast	dot	inner	0	0	18	0	0	0	vmulpd	0x86c	65
+fast	scratch	scratch	0	0	9	0	0	0	vpaddq	0x5c9	84
+fast	prefix	prefix	9	9	9	9	0	0	vpaddq	0x710	50
+fast	matrix	multiply	9	9	19	9	0	0	vmulpd	0xc80	36
+fast	tail	reduce	0	0	0	0	0	0	imul	0xcb	34

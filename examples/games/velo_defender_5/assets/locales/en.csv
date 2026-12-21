@@ -1,0 +1,85 @@
+key,value
+brand,KEEPERS OF THE LAST LIGHT
+play,Play campaign
+settings,Settings
+scores,High scores
+pick,Select a stronghold
+level0,Windbell Vale
+level1,Ember Gorge
+level2,Aurora Reach
+info0,Wolves on the winding road
+info1,Break the iron vanguard
+info2,The last stand against the king
+boss0,Rift Lord
+boss1,Cinder Tyrant
+boss2,Nightfall King
+coins,Crowns
+supply,Supply
+boost,+15 starting gold
+max,Maxed
+lock,Clear the previous stage
+win,Beacon secured
+lose,Beacon fallen
+won,Three beacons burn again. Dawn returns.
+lost,Try a frost spire and a mortar near a bend
+back,Back
+pause,Pause
+resume,Resume
+restart,Retry
+home,Main menu
+next,Next stage
+sound,Volume
+lang,Language
+shake,Screen shake
+on,On
+off,Off
+wave,Wave
+kill,Defeated
+hp,Beacon
+gold,Gold
+score,Score
+clear,Cleared
+empty,Finish a battle to post your first score
+ranger,Ranger
+mortar,Mortar
+frost,Frost
+falcon,Falcon
+volley,Repeater
+marksman,Sharpshot
+gale,Gale
+quake,Quake
+nova,Nova
+inferno,Inferno
+sunfire,Sunfire
+rime,Rime
+shard,Ice shard
+blizzard,Blizzard
+lance,Ice lance
+type0,Rapid shots
+type1,Area blast
+type2,Slows groups
+path0,Range + power
+path1,Faster fire
+path2,Heavy shells
+path3,Wider blast
+path4,Longer chill
+path5,More damage
+build,Build towers
+upgrade,Upgrade tower
+sell,Sell
+close,Deselect
+meteor,Starfall
+aim,Tap to cast Starfall
+go,Send wave
+start,Start wave
+ready,Choose a tower and tap a + to build. Tap a built tower to upgrade.
+hint,Select Starfall and tap a target area. Space pauses.
+poor,Defeat enemies to earn more gold
+boss,Boss
+rage,Enraged
+warn,Save unavailable. Progress lasts for this session.
+speed,Speed
+defend,Defend the beacon
+full,Fullscreen
+pauseinfo,Battle paused
+supplyhint,Supply increases starting gold in every stage

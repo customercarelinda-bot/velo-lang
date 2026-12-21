@@ -1,0 +1,17 @@
+import std.cli as cli
+from std.test import assert, assert_eq
+
+fn main():
+    let opts = cli.parse(["input", "--name=张", "-n", "-7", "--verbose", "--", "--literal"])
+    assert(opts.has("verbose"))
+    assert(not opts.has("missing"))
+    assert_eq(opts.value_or("name", "unknown"), "张")
+    assert_eq(opts.value_or("n", ""), "-7")
+    assert_eq(opts.value_or("missing", "default"), "default")
+    assert_eq(opts.positionals.len(), 2)
+    assert_eq(opts.positionals[0], "input")
+    assert_eq(opts.positionals[1], "--literal")
+    let actual = cli.parse_args()
+    let raw = cli.args()
+    assert(actual.positionals.len() <= raw.len())
+    print("std.cli ok")

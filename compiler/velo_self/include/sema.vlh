@@ -1,0 +1,16 @@
+### Types, binding links, borrow modes and compile-time facts are indexed by AST node id.
+class Semantic
+
+fn analyze(words: Vec[String], kinds: Vec[Int], nodes: Vec[Int], root: Int) -> Semantic
+fn analyze_file(words: Vec[String], kinds: Vec[Int], nodes: Vec[Int], root: Int, path: String) -> Semantic
+
+### Shared semantic primitives used by IR specialization.
+fn s_apply(ty: String, vars: Map[String, String], limit: Int) -> String
+fn s_decimal(input: String) -> Int
+fn s_get(table: Map[String, Int], key: String) -> Int
+fn s_head(ty: String) -> String
+fn s_lookup(table: Map[String, String], key: String) -> String
+fn s_target(info: Semantic, node: Int, substitutions: Map[String, String]) -> String
+
+@noarc
+fn s_import_tree(kinds: Vec[Int]) -> Vec[Int]

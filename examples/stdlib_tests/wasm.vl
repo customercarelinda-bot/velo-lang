@@ -1,0 +1,7 @@
+from std.wasm import alloc, memory_pages, println
+
+fn main():
+    let p = alloc(32)
+    let q = alloc(32)
+    if q >= p + 32 and memory_pages() > 0:
+        println("std.wasm ok")

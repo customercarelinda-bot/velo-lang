@@ -1,0 +1,11 @@
+# No window or loose files. Exercise the bundled runtime from an empty folder.
+import std.fs as fs
+from std.test import assert
+
+fn main():
+    try:
+        image = fs.read_bytes("assets/beacon.png")?
+        fs.write_bytes("recovered.png", image)?
+    catch message:
+        print(message)
+        assert(false)

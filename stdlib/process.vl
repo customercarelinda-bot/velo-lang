@@ -1,0 +1,12 @@
+from std.error import Error, ErrorKind
+
+@extern("velo_std_process_args")
+fn read_args() -> Result[Vec[String], String]
+
+### Return user arguments in order. Reject lossy platform-to-UTF-8 conversions.
+pub fn args() -> Result[Vec[String], Error]:
+    match read_args():
+        case Ok(values):
+            return Ok(values)
+        case Err(reason):
+            return Err(Error(ErrorKind.InvalidEncoding, reason))

@@ -1,0 +1,11 @@
+include <backend/driver.vlh>
+@cfg(not(feature = "freestanding"))
+include <hosted.vlh>
+
+@cfg(not(feature = "freestanding"))
+fn main():
+    hosted_main()
+
+@cfg(feature = "freestanding")
+fn main():
+    native_main()

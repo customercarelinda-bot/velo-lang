@@ -1,0 +1,119 @@
+from std.img import Image, hex
+import std.fs
+import std.json
+from std.test import assert, assert_eq
+
+@test
+fn check_edits():
+    let red = hex("#f00")
+    let blue = 0x0000ffff
+    let src = Image.new(8, 4, hex("#00ff00"))
+    src.draw_rect(0, 0, 4, 4, red).draw_circle(6, 2, 1, blue)
+    assert_eq(src.get_pixel(1, 1), red)
+    assert_eq(src.get_pixel(6, 2), blue)
+    src.set_pixel(7, 0, 0x00fe00ff).remove_color("#00ff00", 1)
+    assert_eq(src.get_pixel(7, 0), 0x00fe0000)
+    let copy = src.copy().flip_h().flip_v().rotate(90.0)
+    assert_eq(copy.width(), 4)
+    assert_eq(copy.height(), 8)
+    assert_eq(copy.get_pixel(2, 1), blue)
+    copy.crop(0, 0, 4, 2).resize(16, 8, "nearest").thumbnail(8, 8)
+    assert_eq(copy.width(), 8)
+    assert_eq(copy.height(), 4)
+    assert_eq(src.get_pixel(0, 0), red)
+    let canvas = Image.new(8, 4).paste(src, 1, 0)
+    assert_eq(canvas.get_pixel(7, 2), blue)
+    canvas.paste(canvas, -1, 0)
+    assert_eq(canvas.get_pixel(0, 0), red)
+    let gray = Image.new(8, 4, 0x404040ff)
+    gray.grayscale().blur(1.0).sharpen().brightness(1).contrast(0.0).invert().pixelate(3)
+    assert_eq(gray.get_pixel(1, 0), 0xbebebeff)
+    let label = Image.new(96, 32).draw_text("Velo 你好", 0, 0, 18)
+    var painted = 0
+    for y in 0..32:
+        for x in 0..96:
+            if label.get_pixel(x, y) != 0:
+                painted = painted + 1
+    assert(painted > 20)
+
+fn check_formats(base: String) -> Result[Unit, String]:
+    let flat = Image.new(18, 10, hex("#2080ff"))
+    for ext in ["png", "jpg", "webp", "gif", "bmp"]:
+        let file = fs.join(base, f"tile.{ext}")
+        flat.save(file)
+        let decoded = Image.open(file)
+        assert_eq(decoded.width(), 18)
+        assert_eq(decoded.height(), 10)
+        if ext != "jpg":
+            assert_eq(decoded.get_pixel(2, 1), 0x2080ffff)
+        fs.remove_file(file)?
+    let icon = fs.join(base, "art.ico")
+    flat.save_ico(icon, [16, 32, 64, 256])
+    let data = fs.read_bytes(icon)?
+    assert_eq(data[2], 1)
+    assert_eq(data[4], 4)
+    assert_eq(data[6], 16)
+    assert_eq(data[22], 32)
+    assert_eq(data[38], 64)
+    assert_eq(data[54], 0)
+    assert_eq(Image.open(icon).width(), 256)
+    fs.remove_file(icon)?
+    let svg = fs.join(base, "图形.svg")
+    fs.write_text(svg, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"4\"><rect width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>")?
+    let rendered = Image.from_svg(svg, 32, 16)
+    assert_eq(rendered.get_pixel(8, 2), 0xff0000ff)
+    assert_eq(rendered.get_pixel(30, 3), 0)
+    fs.remove_file(svg)?
+    match Image.try_open(svg):
+        case Err(detail):
+            assert(detail != "")
+        case Ok(_):
+            assert(false)
+    match flat.try_save_ico(icon, [0, 257]):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(_):
+            assert(false)
+    return Ok(())
+
+fn check_atlas(base: String) -> Result[Unit, String]:
+    let image = Image.new(8, 4, 0xff0000ff).draw_rect(4, 0, 4, 4, 0x0000ffff)
+    let tiles = image.split_grid(2, 1)
+    assert_eq(tiles.len(), 2)
+    assert_eq(tiles[0].width(), 4)
+    assert_eq(tiles[1].get_pixel(0, 0), 0x0000ffff)
+    let sheet = Image.pack_spritesheet(tiles, padding: 2)
+    let file = fs.join(base, "atlas.png")
+    let index = fs.join(base, "atlas.json")
+    sheet.try_save(file)?
+    let loaded = Image.try_open(file)?
+    assert_eq(loaded.width(), sheet.width())
+    assert_eq(loaded.get_pixel(0, 0), 0)
+    assert_eq(loaded.get_pixel(2, 2), 0xff0000ff)
+    let metadata = fs.read_text(index)?
+    assert_eq(metadata, sheet.frames_json())
+    let parsed = json.parse(metadata)?
+    match parsed.get("frames"):
+        case Some(frames):
+            assert_eq(frames.len(), 2)
+        case none:
+            assert(false)
+    fs.remove_file(file)?
+    fs.remove_file(index)?
+    return Ok(())
+
+@test
+fn image_formats_and_atlas():
+    try:
+        let base = fs.make_temp_dir()?
+        check_formats(base)?
+        check_atlas(base)?
+        fs.remove_dir(base)?
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn main():
+    check_edits()
+    image_formats_and_atlas()
+    print("std.img ok")

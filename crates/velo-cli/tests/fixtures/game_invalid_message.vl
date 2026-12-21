@@ -1,0 +1,7 @@
+from std.game.net import NetClient, encode
+
+struct Illegal:
+    connection: NetClient
+
+fn main():
+    println(encode(Illegal(NetClient.connect("127.0.0.1", 0))))

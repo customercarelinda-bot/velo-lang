@@ -1,0 +1,21 @@
+@inline(never)
+fn multiply(mut c: Vec[f64], a: Vec[f64], b: Vec[f64], n: Int):
+    for i in 0..n:
+        row = i * n
+        for k in 0..n:
+            factor = a[row + k]
+            offset = k * n
+            for j in 0..n:
+                c[row + j] = c[row + j] + factor * b[offset + j]
+
+n = input_int()
+a = [scan.f64() for _ in 0..n * n]
+b = [scan.f64() for _ in 0..n * n]
+var c = [0.0] * (n * n)
+multiply(c, a, b, n)
+var weight = 1.0
+var checksum = 0.0
+for i in 0..c.len():
+    checksum = checksum + c[i] * weight
+    weight = weight + 1.0
+println(checksum)

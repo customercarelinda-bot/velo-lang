@@ -1,0 +1,40 @@
+from std.simd import f64x4
+from std.time import monotonic_ns
+from std.test import assert
+
+const N: Int = 10000000
+
+@cfg(feature = "explicit")
+@inline(never)
+fn inner(a: Vec[f64], b: Vec[f64], n: Int) -> f64:
+    var i = 0
+    var acc = f64x4.splat(0.0)
+    while i < n:
+        let x = f64x4.load_aligned(a, i)
+        let y = f64x4.load_aligned(b, i)
+        acc = x.fma(y, acc)
+        i = i + 4
+    return acc.reduce_sum()
+
+@cfg(not(feature = "explicit"))
+@inline(never)
+fn inner(a: Vec[f64], b: Vec[f64], n: Int) -> f64:
+    var acc = 0.0
+    for i in 0..n:
+        acc = acc + a[i] * b[i]
+    return acc
+
+fn main():
+    var a = [1.25] * N
+    var b = [2.0] * N
+    # Vary both inputs and exercise every lane of the first and last packs.
+    for i in 0..N:
+        if i % 4 == 0:
+            a[i] = -0.25
+        if i % 4 == 3:
+            b[i] = 4.0
+    let start = monotonic_ns()
+    let result = inner(a, b, N)
+    let elapsed = monotonic_ns() - start
+    assert(result == 23750000.0)
+    print(f"dot_ns={elapsed} checksum={result}")

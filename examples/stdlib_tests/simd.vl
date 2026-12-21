@@ -1,0 +1,45 @@
+from std.simd import f64x4, f32x8, i64x4, i32x8, u8x16
+from std.test import assert, assert_eq
+
+@inline(never)
+fn twice(x: f64x4) -> f64x4:
+    return x + x
+
+fn main():
+    let data = [99.0, 1.0, 2.0, 3.0, 4.0]
+    let x = f64x4.load(data, 1)
+    let two = f64x4.splat(2.0)
+    var out: Array[Float, 8] = [0] * 8
+    let y = twice(x) * two / two - x
+    let z = y.fma(two, x)
+    z.store_aligned(out, 4)
+    assert(f64x4.load_aligned(out, 4).reduce_sum() == 30.0)
+    assert(out[3] == 0.0)
+    assert(out[7] == 12.0)
+
+    var small = [0.0] * 8
+    let half = f32x8.splat(0.5)
+    half.fma(half, half).store_aligned(small)
+    assert(f32x8.load_aligned(small).reduce_sum() == 6.0)
+    assert((f32x8.splat(16777217.0) - f32x8.splat(16777216.0)).reduce_sum() == 0.0)
+
+    var ints: Array[Int, 4] = [3, 6, 9, 12]
+    let d = i64x4.splat(3)
+    let q = i64x4.load_aligned(ints) / d
+    q.fma(d, q).store(ints)
+    assert_eq(i64x4.load(ints).reduce_sum(), 40)
+
+    var signed = [0] * 9
+    let n = i32x8.splat(2147483647) + i32x8.splat(1)
+    n.store(signed, 1)
+    assert_eq(signed[0], 0)
+    assert_eq(signed[8], -2147483648)
+    assert_eq((i32x8.load(signed, 1) / i32x8.splat(-2)).reduce_sum(), 8589934592)
+
+    var bytes: Array[Int, 16] = [250] * 16
+    let b = u8x16.load_aligned(bytes)
+    let c = b * u8x16.splat(2) + u8x16.splat(15)
+    c.store_aligned(bytes)
+    assert_eq(bytes[15], 3)
+    assert_eq((c / u8x16.splat(2)).reduce_sum(), 16)
+    print("std.simd ok")

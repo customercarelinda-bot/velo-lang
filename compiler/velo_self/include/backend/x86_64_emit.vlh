@@ -1,0 +1,7 @@
+include <backend/regalloc.vlh>
+include <backend/pe.vlh>
+class XObject
+fn x_object() -> XObject
+fn x_emit(obj: XObject, f: XFunction)
+fn x_finish(obj: XObject, main_symbol: Int) -> Vec[Int]
+fn x_output(obj: XObject, main_symbol: Int, relocatable: Bool) -> Vec[Int]

@@ -1,0 +1,21 @@
+from std.mem import Arena
+from std.test import assert_eq
+
+fn main():
+    nodes = Arena.new(chunk: 4, limit: 10)
+    root = nodes.alloc(3)
+    child = nodes.alloc(3)
+    nodes.set(root, 42)
+    nodes.set(root + 1, child)
+    nodes.set(child, 7)
+    nodes.set(child + 1, -1)
+    assert_eq(nodes.get(nodes.get(root + 1)), 7)
+    assert_eq(nodes.get(child + 1), -1)
+    assert_eq(nodes.used(), 6)
+    assert_eq(nodes.reserved(), 8)
+    nodes.reset()
+    assert_eq(nodes.used(), 0)
+    assert_eq(nodes.reserved(), 4)
+    assert_eq(nodes.alloc(), 0)
+    assert_eq(nodes.get(0), 0)
+    print("std.mem ok")

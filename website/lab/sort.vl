@@ -1,0 +1,14 @@
+fn quick(keys: Vec[Int], mut out: Vec[Int]):
+    if len(keys) == 0:
+        return
+    p = keys[len(keys) / 2]
+    quick([x for x in keys if x < p], out)
+    out.push(p)
+    quick([x for x in keys if x > p], out)
+
+nums = input_ints()
+seen = {x: true for x in nums}
+var ordered: Vec[Int] = []
+quick(seen.keys(), ordered)
+println(ordered)
+println(len(nums) - len(ordered))

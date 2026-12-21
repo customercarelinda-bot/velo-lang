@@ -1,0 +1,3 @@
+fn pe_runtime(mut code: Vec[Int], mut offsets: Vec[Int])
+fn pe_image(code: Vec[Int], main_pos: Int) -> Vec[Int]
+fn pe_object(code: Vec[Int], main_pos: Int) -> Vec[Int]

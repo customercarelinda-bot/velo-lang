@@ -1,0 +1,904 @@
+include <backend/lower.vlh>
+
+# A name is interned once per translation unit. Function order is by UTF-8
+# spelling, independent of include traversal and symbol table bucket order.
+class NPlan:
+    pub source_p: NSource
+    pub funcs_p: Vec[Int]
+    pub symbols_p: Vec[Int]
+    pub fields_p: Vec[Int]
+    pub decl_p: Vec[Int]
+    pub arity_p: Vec[Int]
+    pub destructors_p: Vec[Int]
+
+class NClosure:
+    pub binding_c: Int
+    pub node_c: Int
+    pub names_c: Vec[Int]
+    pub types_c: Vec[Int]
+    pub display_c: Int
+
+class NFrame:
+    pub plan_f: NPlan
+    pub names_f: Vec[Int]
+    pub limits_f: Vec[Int]
+    pub code_f: XFunction
+    pub printed_f: Vec[Int]
+    pub closures_f: Vec[NClosure]
+    pub drops_f: Vec[Int]
+    pub handler_f: Vec[Int]
+    pub returns_f: Vec[Int]
+    pub depth_f: Int
+    pub loop_f: Int
+
+fn n_before(x: Vec[Int], y: Vec[Int]) -> Bool:
+    var i = 0
+    while i < x.len() and i < y.len():
+        if x[i] != y[i]:
+            return x[i] < y[i]
+        i = i + 1
+    return x.len() < y.len()
+
+fn n_plan(u: NSource) -> NPlan:
+    let a = u.tree_n
+    let w = u.words_n
+    var funcs = n_vec()
+    var symbols = n_vec()
+    var fields = n_vec()
+    var decl = n_vec()
+    var arity = n_vec()
+    var destructors = n_vec()
+    for i in 0..u.names_n.len():
+        symbols.push(-1)
+        fields.push(-1)
+        decl.push(0)
+        arity.push(-1)
+        destructors.push(0)
+    var id = a[8+4]
+    while id != 0:
+        let at = a[id+3]
+        let sym = w[at]
+        if a[id] == P_FN:
+            var n = 0
+            var param = a[id+4]
+            while param != 0:
+                if a[param] == P_PARAM:
+                    n = n + 1
+                param = a[param+5]
+            if arity[sym] >= 0 and arity[sym] != n:
+                n_fail(u, at, "function arity differs from prototype")
+            arity[sym] = n
+            if a[a[id+7]] == P_BLOCK:
+                if decl[sym] > 0:
+                    n_fail(u, at, "duplicate function")
+                decl[sym] = id
+                var j = funcs.len()
+                funcs.push(sym)
+                while j > 0 and n_before(u.names_n[sym], u.names_n[funcs[j-1]]):
+                    funcs[j] = funcs[j-1]
+                    j = j - 1
+                funcs[j] = sym
+        elif a[id] == P_CLASS or a[id] == P_STRUCT:
+            var field = a[id+4]
+            if field != 0:
+                decl[sym] = id
+                var slot = 0
+                while field != 0:
+                    if a[field] == P_FIELD:
+                        let key = w[a[field+3]]
+                        if fields[key] != -1 and fields[key] != slot:
+                            fields[key] = -2
+                        else:
+                            fields[key] = slot
+                        slot = slot + 1
+                    field = a[field+5]
+                arity[sym] = slot
+        elif a[id] == P_BIND:
+            decl[sym] = id
+        elif a[id] == P_IMPL:
+            var method = a[id+4]
+            while method != 0:
+                if a[method] == P_FN:
+                    let key = w[a[method+3]]
+                    if not n_eq(u.names_n[key], nt_bytes("__drop__")) or destructors[sym] != 0:
+                        n_fail(u, at, "unsupported or duplicate method")
+                    destructors[sym] = method
+                method = a[method+5]
+        elif a[id] != P_MOD and a[id] != P_IMPORT:
+            n_fail(u, at, "unsupported top-level item")
+        id = a[id+5]
+    for j in 0..funcs.len():
+        symbols[funcs[j]] = 13 + j
+    return NPlan(u, funcs, symbols, fields, decl, arity, destructors)
+
+fn n_slot(e: NFrame, sym: Int, limit: Int) -> Int:
+    let index = e.names_f.len()
+    e.names_f.push(sym)
+    e.limits_f.push(limit)
+    return index
+
+fn n_lookup(e: NFrame, sym: Int, at: Int) -> Int:
+    var i = e.names_f.len()
+    while i > 0:
+        i = i - 1
+        if e.names_f[i] == sym and e.limits_f[i] > at:
+            return i
+    return -1
+
+fn n_const(f: XFunction, value: Int) -> Int:
+    return x_inst(f, 1, -1, -1, value)
+
+fn n_op(f: XFunction, op: Int, x: Int, y: Int) -> Int:
+    # Only fold pairs whose sum, difference and product are representable.
+    if f.ops_x[x] == 1 and f.ops_x[y] == 1 and f.imm_x[x] >= -2147483648 and f.imm_x[x] <= 2147483647 and f.imm_x[y] >= -2147483648 and f.imm_x[y] <= 2147483647:
+        let l = f.imm_x[x]
+        let r = f.imm_x[y]
+        if op == 36:
+            return n_const(f, l + r)
+        if op == 37:
+            return n_const(f, l - r)
+        if op == 38:
+            return n_const(f, l * r)
+    if f.ops_x[y] == 1:
+        if f.imm_x[y] == 0 and (op == 36 or op == 37):
+            return x
+        if f.imm_x[y] == 1 and op == 38:
+            return x
+    return x_inst(f, op, x, y, 0)
+
+fn n_call(f: XFunction, callee: Int, args: Vec[Int]) -> Int:
+    for i in 0..args.len():
+        x_inst(f, 5, args[i], -1, i)
+    return x_inst(f, 4, -1, -1, callee)
+
+fn n_field(e: NFrame, id: Int) -> Int:
+    let u = e.plan_f.source_p
+    let at = u.tree_n[id+3]
+    let slot = e.plan_f.fields_p[u.words_n[at]]
+    if slot < 0:
+        n_fail(u, at, "unknown or ambiguous field offset")
+    return n_const(e.code_f, slot)
+
+fn n_display(e: NFrame, id: Int) -> Int:
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let at = a[id+3]
+    let token = u.kinds_n[at]
+    if a[id] == P_LITERAL and token == 5:
+        return N_STRING
+    if (token >= 139 and token <= 140) or (token >= 142 and token <= 144) or (token >= 42 and token <= 47):
+        return N_BOOL
+    if a[id] == P_GROUP:
+        return n_display(e, a[id+4])
+    if a[id] == P_NAME:
+        let slot = n_lookup(e, u.words_n[at], at)
+        var i = e.printed_f.len()
+        while i > 0:
+            i = i - 2
+            if e.printed_f[i] == slot:
+                return e.printed_f[i+1]
+    if a[id] == P_CALL and a[a[id+4]] == P_NAME:
+        let name_token = a[a[id+4]+3]
+        let slot = n_lookup(e, u.words_n[name_token], name_token)
+        for i in 0..e.closures_f.len():
+            if e.closures_f[i].binding_c == slot:
+                return e.closures_f[i].display_c
+        let item = e.plan_f.decl_p[u.words_n[a[a[id+4]+3]]]
+        if item != 0 and a[item] == P_FN:
+            var node = a[item+4]
+            while node != 0:
+                if a[node] == P_TYPE:
+                    return u.words_n[a[node+3]]
+                node = a[node+5]
+    return 0
+
+fn n_text(f: XFunction, data: Vec[Int]) -> Int:
+    let vec = x_inst(f, 4, -1, -1, 0)
+    for i in 0..data.len():
+        n_call(f, 1, [vec, n_const(f, data[i])])
+    return vec
+
+fn n_apply(e: NFrame, id: Int) -> Int:
+    let plan = e.plan_f
+    let u = plan.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    var head = a[id+4]
+    var arg = a[head+5]
+    if a[head] == P_SPECIALIZE:
+        head = a[head+4]
+    let at = a[head+3]
+    let key = u.words_n[at]
+    let args = n_vec()
+    if a[head] == P_NAME:
+        let binding = n_lookup(e, key, at)
+        for i in 0..e.closures_f.len():
+            let closure = e.closures_f[i]
+            if binding == closure.binding_c:
+                while arg != 0:
+                    args.push(n_expr(e, arg))
+                    arg = a[arg+5]
+                return n_expand(e, closure, args)
+    var target = plan.symbols_p[key]
+    var boolean = false
+    var display_arg = 0
+    if a[head] == P_MEMBER:
+        if key == N_NEW:
+            target = 0
+        elif key == N_NEXT_I64 or key == N_NEXT_INT:
+            target = 11
+        elif key != N_ALLOC:
+            args.push(n_expr(e, a[head+4]))
+            if key == N_PUSH:
+                target = 1
+            elif key == N_LEN:
+                target = 2
+            else:
+                n_fail(u, at, "unsupported method")
+    elif a[head] != P_NAME:
+        n_fail(u, at, "expected static call")
+    elif key == N_SCANNER:
+        target = 0
+    elif key == N_PRINT or key == N_PRINTLN:
+        target = 5
+        display_arg = arg
+    elif key == N_NT_READ:
+        target = 8
+    elif key == N_NT_WRITE:
+        target = 9
+    elif key == N_NT_DIR:
+        target = 12
+    elif key == N_NT_ARGS:
+        target = 7
+    elif key == N_NT_SAY:
+        target = 6
+    elif key == N_NT_EXIT:
+        target = 10
+    while arg != 0:
+        args.push(n_expr(e, arg))
+        arg = a[arg+5]
+    # Expression closures learn their display type while lowering the body.
+    if display_arg > 0:
+        let ty = n_display(e, display_arg)
+        if ty == N_STRING:
+            target = 6
+        boolean = ty == N_BOOL
+    if key == N_NT_BYTES or (a[head] == P_MEMBER and key == N_ALLOC):
+        if args.len() != 1:
+            n_fail(u, at, "expected one operand")
+        return args[0]
+    if target < 0 or target >= 13:
+        if plan.arity_p[key] >= 0 and plan.arity_p[key] != args.len():
+            n_fail(u, at, "wrong argument count")
+    else:
+        let counts = [0, 2, 1, 2, 3, 1, 1, 0, 1, 2, 1, 0, 1]
+        if counts[target] != args.len():
+            n_fail(u, at, "wrong intrinsic argument count")
+    if target < 0:
+        let item = plan.decl_p[key]
+        if item != 0 and (a[item] == P_CLASS or a[item] == P_STRUCT):
+            let vec = x_inst(f, 4, -1, -1, 0)
+            for i in 0..args.len():
+                n_call(f, 1, [vec, args[i]])
+            return vec
+        n_fail(u, at, "missing function or method implementation")
+    if boolean:
+        let branch = x_inst(f, 7, args[0], -1, 0)
+        n_call(f, 6, [n_text(f, nt_bytes("true"))])
+        let done = x_inst(f, 6, -1, -1, 0)
+        x_patch(f, branch, x_here(f))
+        n_call(f, 6, [n_text(f, nt_bytes("false"))])
+        x_patch(f, done, x_here(f))
+        return n_const(f, 0)
+    return n_call(f, target, args)
+
+fn n_logical(e: NFrame, op: Int, left: Int, right: Int) -> Int:
+    let f = e.code_f
+    let slot = n_slot(e, 0, 0)
+    x_inst(f, 3, left, -1, slot)
+    var test = left
+    if op == 143:
+        test = n_op(f, 42, left, n_const(f, 0))
+    let branch = x_inst(f, 7, test, -1, 0)
+    let rhs = n_expr(e, right)
+    x_inst(f, 3, rhs, -1, slot)
+    x_patch(f, branch, x_here(f))
+    return x_inst(f, 2, -1, -1, slot)
+
+# Constants in the native ABI are words. Evaluate arithmetic and nullary
+# comptime functions with a recursion bound, never emit a runtime initializer.
+fn n_eval(plan: NPlan, id: Int, depth: Int) -> Int:
+    let u = plan.source_p
+    let a = u.tree_n
+    let at = a[id+3]
+    let kind = u.kinds_n[at]
+    let left = a[id+4]
+    if depth > 64:
+        n_fail(u, at, "constant recursion limit")
+    if a[id] == P_LITERAL:
+        if kind == 2:
+            if u.words_n[at] < 0:
+                n_fail(u, at, "integer outside signed 64-bit range")
+            return u.words_n[at]
+        if kind == 139:
+            return 1
+        if kind == 140:
+            return 0
+    if a[id] == P_GROUP:
+        return n_eval(plan, left, depth+1)
+    if a[id] == P_UNARY and kind == 37:
+        if a[left] == P_LITERAL and u.kinds_n[a[left+3]] == 2 and u.words_n[a[left+3]] < 0:
+            return u.words_n[a[left+3]]
+        return -n_eval(plan, left, depth+1)
+    if a[id] == P_BINARY:
+        let x = n_eval(plan, left, depth+1)
+        let y = n_eval(plan, a[id+7], depth+1)
+        if kind == 36:
+            return x + y
+        if kind == 37:
+            return x - y
+        if kind == 38:
+            return x * y
+        if kind == 39 and y != 0:
+            return x / y
+        if kind == 40 and y != 0:
+            return x % y
+    if a[id] == P_NAME:
+        let item = plan.decl_p[u.words_n[at]]
+        if item != 0 and a[item] == P_BIND:
+            return n_eval(plan, a[item+7], depth+1)
+    if a[id] == P_CALL and a[left] == P_NAME and a[left+5] == 0:
+        let key = u.words_n[a[left+3]]
+        let item = plan.decl_p[key]
+        if item != 0 and plan.arity_p[key] == 0 and a[item+6] / 4 % 2 == 1:
+            let ret = a[a[item+7]+4]
+            if a[ret] == P_RETURN and a[ret+4] != 0:
+                return n_eval(plan, a[ret+4], depth+1)
+    n_fail(u, at, "unsupported constant expression")
+    return 0
+
+fn n_expr(e: NFrame, id: Int) -> Int:
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    let tag = a[id]
+    let at = a[id+3]
+    let op = u.kinds_n[at]
+    let word = u.words_n[at]
+    let left = a[id+4]
+    let right = a[id+7]
+    if tag == P_NAME:
+        let slot = n_lookup(e, word, at)
+        if slot >= 0:
+            return x_inst(f, 2, -1, -1, slot)
+        let item = e.plan_f.decl_p[word]
+        if item != 0 and a[item] == P_BIND:
+            return n_const(f, n_eval(e.plan_f, a[item+7], 0))
+        n_fail(u, at, "undefined local or nonliteral constant")
+    if tag == P_LITERAL:
+        if op == 2 and word < 0:
+            n_fail(u, at, "integer outside signed 64-bit range")
+        if op == 5:
+            return n_text(f, u.names_n[word])
+        if op == 139:
+            return n_const(f, 1)
+        if op == 140 or op == 141 or op == 18:
+            return n_const(f, 0)
+        return n_const(f, word)
+    if tag == P_GROUP:
+        return n_expr(e, left)
+    if tag == P_UNARY:
+        if op == 37 and a[left] == P_LITERAL and u.kinds_n[a[left+3]] == 2 and u.words_n[a[left+3]] < 0:
+            return n_const(f, u.words_n[a[left+3]])
+        let value = n_expr(e, left)
+        if op == 37:
+            return n_op(f, 37, n_const(f, 0), value)
+        if op == 144:
+            return n_op(f, 42, value, n_const(f, 0))
+        if op == 36 or op == 137 or op == 138 or op == 205:
+            return value
+    if tag == P_BINARY:
+        if op == 38 and a[left] == P_LIST:
+            if a[left+4] == 0 or a[left+4] != a[left+7]:
+                n_fail(u, at, "repeat expects a singleton list")
+            let elem = n_expr(e, a[left+4])
+            let count = n_expr(e, right)
+            let saved = n_slot(e, 0, 0)
+            x_inst(f, 3, elem, -1, saved)
+            let result = x_inst(f, 4, -1, -1, 0)
+            let home = n_slot(e, 0, 0)
+            x_inst(f, 3, count, -1, home)
+            let top = x_here(f)
+            let remaining = x_inst(f, 2, -1, -1, home)
+            let more = n_op(f, 46, remaining, n_const(f, 0))
+            let done = x_inst(f, 7, more, -1, 0)
+            n_call(f, 1, [result, x_inst(f, 2, -1, -1, saved)])
+            x_inst(f, 3, n_op(f, 37, remaining, n_const(f, 1)), -1, home)
+            x_inst(f, 6, -1, -1, top)
+            x_patch(f, done, x_here(f))
+            return result
+        let lhs = n_expr(e, left)
+        if op == 142 or op == 143:
+            return n_logical(e, op, lhs, right)
+        if (op >= 36 and op <= 40) or (op >= 42 and op <= 47):
+            return n_op(f, op, lhs, n_expr(e, right))
+    if tag == P_LIST:
+        let vec = x_inst(f, 4, -1, -1, 0)
+        var elem = left
+        while elem != 0:
+            let v = n_expr(e, elem)
+            n_call(f, 1, [vec, v])
+            elem = a[elem+5]
+        return vec
+    if tag == P_CALL:
+        return n_apply(e, id)
+    if tag == P_SLICE:
+        return n_slice(e, id)
+    if tag == P_INDEX or tag == P_MEMBER:
+        let base = n_expr(e, left)
+        var index = 0
+        if tag == P_INDEX:
+            index = n_expr(e, right)
+        else:
+            index = n_field(e, id)
+        return n_call(f, 3, [base, index])
+    n_fail(u, at, "unsupported expression")
+    return -1
+
+fn n_assign(e: NFrame, id: Int, value: Int, limit: Int):
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let at = a[id+3]
+    let f = e.code_f
+    if a[id] == P_NAME:
+        let sym = u.words_n[at]
+        var home = n_lookup(e, sym, at)
+        if home < 0:
+            home = n_slot(e, sym, limit)
+        x_inst(f, 3, value, -1, home)
+    elif a[id] == P_INDEX or a[id] == P_MEMBER:
+        let base = n_expr(e, a[id+4])
+        var index = 0
+        if a[id] == P_INDEX:
+            index = n_expr(e, a[id+7])
+        else:
+            index = n_field(e, id)
+        n_call(f, 4, [base, index, value])
+    else:
+        n_fail(u, at, "unsupported assignment target")
+
+fn n_if(e: NFrame, id: Int, mut exits: Vec[Int], mut again: Vec[Int]):
+    let a = e.plan_f.source_p.tree_n
+    let f = e.code_f
+    var arm = id
+    let done = n_vec()
+    loop:
+        let test = a[arm+4]
+        let body = a[test+5]
+        let branch = x_inst(f, 7, n_expr(e, test), -1, 0)
+        n_block(e, body, exits, again)
+        if arm == id:
+            arm = a[body+5]
+        else:
+            arm = a[arm+5]
+        if arm != 0:
+            done.push(x_inst(f, 6, -1, -1, 0))
+        x_patch(f, branch, x_here(f))
+        if arm == 0:
+            break
+        if a[arm] == P_ELSE:
+            n_block(e, a[arm+4], exits, again)
+            break
+    for i in 0..done.len():
+        x_patch(f, done[i], x_here(f))
+
+fn n_loop(e: NFrame, id: Int):
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    var exits = n_vec()
+    var again = n_vec()
+    let first = a[id+4]
+    var slot = -1
+    var stop = -1
+    var compare = 44
+    var collection = -1
+    if a[id] == P_FOR:
+        let range = a[first+5]
+        let token = u.kinds_n[a[range+3]]
+        var start = 0
+        var end = 0
+        var key = u.words_n[a[first+3]]
+        if a[range] == P_BINARY and (token == 25 or token == 26):
+            if token == 26:
+                compare = 45
+            start = n_expr(e, a[range+4])
+            end = n_expr(e, a[range+7])
+        else:
+            start = n_const(f, 0)
+            let values = n_expr(e, range)
+            collection = n_slot(e, 0, 0)
+            x_inst(f, 3, values, -1, collection)
+            end = n_call(f, 2, [values])
+            key = 0
+        slot = n_slot(e, key, a[id+2])
+        stop = n_slot(e, 0, 0)
+        x_inst(f, 3, start, -1, slot)
+        x_inst(f, 3, end, -1, stop)
+    let top = x_here(f)
+    if slot >= 0:
+        let i = x_inst(f, 2, -1, -1, slot)
+        let limit = x_inst(f, 2, -1, -1, stop)
+        exits.push(x_inst(f, 7, n_op(f, compare, i, limit), -1, 0))
+        if collection >= 0:
+            let values = x_inst(f, 2, -1, -1, collection)
+            let elem = n_call(f, 3, [values, i])
+            let home = n_slot(e, u.words_n[a[first+3]], a[id+2])
+            x_inst(f, 3, elem, -1, home)
+    elif a[id] == P_WHILE:
+        exits.push(x_inst(f, 7, n_expr(e, first), -1, 0))
+    let outer_loop = e.loop_f
+    var state = e
+    state.loop_f = e.drops_f.len()
+    n_block(e, a[id+7], exits, again)
+    state.loop_f = outer_loop
+    for j in 0..again.len():
+        x_patch(f, again[j], x_here(f))
+    if slot >= 0:
+        let i = x_inst(f, 2, -1, -1, slot)
+        if compare == 45:
+            let limit = x_inst(f, 2, -1, -1, stop)
+            exits.push(x_inst(f, 7, n_op(f, 43, i, limit), -1, 0))
+        let next = n_op(f, 36, i, n_const(f, 1))
+        x_inst(f, 3, next, -1, slot)
+    x_inst(f, 6, -1, -1, top)
+    for j in 0..exits.len():
+        x_patch(f, exits[j], x_here(f))
+
+fn n_slice(e: NFrame, id: Int) -> Int:
+    let a = e.plan_f.source_p.tree_n
+    let f = e.code_f
+    let first = a[id+4]
+    let source = n_expr(e, first)
+    var endpoint = a[first+5]
+    var lo = n_const(f, 0)
+    if a[id+6] == 0:
+        lo = n_expr(e, endpoint)
+        endpoint = a[endpoint+5]
+    let length = n_call(f, 2, [source])
+    var hi = length
+    if endpoint != 0:
+        hi = n_expr(e, endpoint)
+    # Check even empty ranges. No element load runs for [k:k] or [k:j] if j < k.
+    x_inst(f, 10, n_op(f, 47, lo, n_const(f, 0)), -1, 0)
+    x_inst(f, 10, n_op(f, 45, lo, hi), -1, 0)
+    x_inst(f, 10, n_op(f, 45, hi, length), -1, 0)
+    # The linear allocator reuses a temporary at its last textual use. Keep
+    # all loop-carried values in explicit homes across the backward jump.
+    let home = n_slot(e, 0, 0)
+    let base = n_slot(e, 0, 0)
+    let stop = n_slot(e, 0, 0)
+    let dest = n_slot(e, 0, 0)
+    x_inst(f, 3, lo, -1, home)
+    x_inst(f, 3, source, -1, base)
+    x_inst(f, 3, hi, -1, stop)
+    x_inst(f, 3, x_inst(f, 4, -1, -1, 0), -1, dest)
+    let top = x_here(f)
+    let index = x_inst(f, 2, -1, -1, home)
+    let more = n_op(f, 44, index, x_inst(f, 2, -1, -1, stop))
+    let done = x_inst(f, 7, more, -1, 0)
+    let value = n_call(f, 3, [x_inst(f, 2, -1, -1, base), index])
+    n_call(f, 1, [x_inst(f, 2, -1, -1, dest), value])
+    x_inst(f, 3, n_op(f, 36, index, n_const(f, 1)), -1, home)
+    x_inst(f, 6, -1, -1, top)
+    x_patch(f, done, x_here(f))
+    return x_inst(f, 2, -1, -1, dest)
+
+# A named local function borrows its defining frame. An expression lambda
+# instead owns a snapshot of its visible slots taken at binding time.
+fn n_capture(e: NFrame, key: Int, node: Int, limit: Int):
+    let a = e.plan_f.source_p.tree_n
+    let at = a[node+3]
+    var names = n_vec()
+    let types = n_vec()
+    let size = e.names_f.len()
+    for i in 0..size:
+        names.push(0)
+    for i in 0..size:
+        let sym = e.names_f[i]
+        if sym > 0 and n_lookup(e, sym, at) == i:
+            var slot = i
+            # The closure table is keyed by its original slot; the placeholder
+            # word is not a callable value and must not be snapshotted.
+            var callable = false
+            for j in 0..e.closures_f.len():
+                if e.closures_f[j].binding_c == i:
+                    callable = true
+            if a[node] == P_LAMBDA and not callable:
+                slot = n_slot(e, 0, 0)
+                names.push(0)
+                let v = x_inst(e.code_f, 2, -1, -1, i)
+                x_inst(e.code_f, 3, v, -1, slot)
+            names[slot] = sym
+            var j = 0
+            while j < e.printed_f.len():
+                if e.printed_f[j] == i:
+                    types.push(slot)
+                    types.push(e.printed_f[j+1])
+                j = j + 2
+    let binding = n_slot(e, key, limit)
+    x_inst(e.code_f, 3, n_const(e.code_f, 0), -1, binding)
+    e.closures_f.push(NClosure(binding, node, names, types, 0))
+
+fn n_expand(e: NFrame, definition: NClosure, args: Vec[Int]) -> Int:
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    let node = definition.node_c
+    if e.depth_f >= 32:
+        n_fail(u, a[node+3], "recursive local expansion limit")
+    let names = n_vec()
+    let limits = n_vec()
+    let types = n_copy(definition.types_c, 0, definition.types_c.len())
+    let locals: Vec[NClosure] = Vec.new()
+    for i in 0..e.closures_f.len():
+        locals.push(e.closures_f[i])
+    for i in 0..e.names_f.len():
+        var sym = 0
+        if i < definition.names_c.len():
+            sym = definition.names_c[i]
+        names.push(sym)
+        limits.push(a[node+2])
+    let returns = n_vec()
+    let child = NFrame(e.plan_f, names, limits, f, types, locals, n_vec(), n_vec(), returns, e.depth_f + 1, 0)
+    var param = a[node+4]
+    var index = 0
+    while a[param] == P_PARAM:
+        if index >= args.len():
+            n_fail(u, a[node+3], "missing local function argument")
+        let slot = n_slot(child, u.words_n[a[param+3]], a[node+2])
+        x_inst(f, 3, args[index], -1, slot)
+        if a[param+4] != 0:
+            types.push(slot)
+            types.push(u.words_n[a[a[param+4]+3]])
+        index = index + 1
+        param = a[param+5]
+    if index != args.len():
+        n_fail(u, a[node+3], "wrong local function argument count")
+    var closure = definition
+    if a[node] == P_LAMBDA:
+        let value = n_expr(child, a[node+7])
+        closure.display_c = n_display(child, a[node+7])
+        # Like local functions, expression lambdas allocate physical slots in
+        # the calling frame. Reserve them before register allocation and spills.
+        while e.names_f.len() < names.len():
+            n_slot(e, 0, 0)
+        return value
+    if a[param] == P_TYPE:
+        closure.display_c = u.words_n[a[param+3]]
+    let result = n_slot(child, 0, 0)
+    returns.push(result)
+    x_inst(f, 3, n_const(f, 0), -1, result)
+    var exits = n_vec()
+    var again = n_vec()
+    n_block(child, a[node+7], exits, again)
+    if exits.len() != 0 or again.len() != 0:
+        n_fail(u, a[node+3], "break or continue outside local loop")
+    for i in 1..returns.len():
+        x_patch(f, returns[i], x_here(f))
+    # Inline locals live in the same physical frame as all caller slots.
+    while e.names_f.len() < names.len():
+        n_slot(e, 0, 0)
+    return x_inst(f, 2, -1, -1, result)
+
+fn n_cleanup(e: NFrame, mark: Int):
+    var i = e.drops_f.len()
+    while i > mark:
+        i = i - 2
+        let value = x_inst(e.code_f, 2, -1, -1, e.drops_f[i])
+        # A move clears the previous owner only on the path that took it.
+        let skip = x_inst(e.code_f, 7, value, -1, 0)
+        let method = NClosure(-1, e.drops_f[i+1], n_vec(), n_vec(), 0)
+        n_expand(e, method, [value])
+        x_patch(e.code_f, skip, x_here(e.code_f))
+
+fn n_handle(e: NFrame, id: Int, mut exits: Vec[Int], mut again: Vec[Int]):
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    let body = a[id+4]
+    let arm = a[body+5]
+    let pattern = a[arm+4]
+    if a[pattern] != P_NAME or a[arm+5] != 0 or a[pattern+5] != a[arm+7]:
+        n_fail(u, a[arm+3], "expected a single catch binding")
+    let previous = e.handler_f
+    let slot = n_slot(e, 0, 0)
+    let handler = [slot, e.drops_f.len()]
+    var state = e
+    state.handler_f = handler
+    n_block(e, body, exits, again)
+    state.handler_f = previous
+    let done = x_inst(f, 6, -1, -1, 0)
+    for i in 2..handler.len():
+        x_patch(f, handler[i], x_here(f))
+    let home = n_slot(e, u.words_n[a[pattern+3]], a[arm+2])
+    x_inst(f, 3, x_inst(f, 2, -1, -1, slot), -1, home)
+    e.printed_f.push(home)
+    e.printed_f.push(N_STRING)
+    n_block(e, a[arm+7], exits, again)
+    x_patch(f, done, x_here(f))
+
+fn n_block(e: NFrame, block: Int, mut exits: Vec[Int], mut again: Vec[Int]):
+    let outer = e.drops_f
+    let mark = outer.len()
+    var state = e
+    state.drops_f = n_copy(outer, 0, mark)
+    n_statements(e, block, exits, again)
+    n_cleanup(e, mark)
+    state.drops_f = outer
+
+fn n_statements(e: NFrame, block: Int, mut exits: Vec[Int], mut again: Vec[Int]):
+    let u = e.plan_f.source_p
+    let a = u.tree_n
+    let f = e.code_f
+    var id = a[block+4]
+    while id != 0:
+        let tag = a[id]
+        let at = a[id+3]
+        let first = a[id+4]
+        if tag == P_FN:
+            n_capture(e, u.words_n[at], id, a[block+2])
+        elif tag == P_BIND and a[a[id+7]] == P_LAMBDA:
+            n_capture(e, u.words_n[at], a[id+7], a[block+2])
+        elif tag == P_BIND:
+            let value = n_expr(e, a[id+7])
+            let ty = n_display(e, a[id+7])
+            let slot = n_slot(e, u.words_n[at], a[block+2])
+            if ty == N_STRING or ty == N_BOOL:
+                e.printed_f.push(slot)
+                e.printed_f.push(ty)
+            x_inst(f, 3, value, -1, slot)
+            let init = a[id+7]
+            let head = a[init+4]
+            if a[init] == P_CALL and a[head] == P_NAME:
+                let drop = e.plan_f.destructors_p[u.words_n[a[head+3]]]
+                if drop != 0:
+                    e.drops_f.push(slot)
+                    e.drops_f.push(drop)
+            elif a[init] == P_UNARY and u.kinds_n[a[init+3]] == 138 and a[head] == P_NAME:
+                let previous = n_lookup(e, u.words_n[a[head+3]], a[head+3])
+                var j = e.drops_f.len()
+                while j > 0:
+                    j = j - 2
+                    if e.drops_f[j] == previous:
+                        x_inst(f, 3, n_const(f, 0), -1, previous)
+                        let drop = e.drops_f[j+1]
+                        e.drops_f.push(slot)
+                        e.drops_f.push(drop)
+                        break
+        elif tag == P_ASSIGN:
+            let value = n_expr(e, a[id+7])
+            n_assign(e, first, value, a[block+2])
+        elif tag == P_EXPRESSION:
+            let head = a[first+4]
+            if a[first] == P_CALL and a[head] == P_MEMBER and n_eq(u.names_n[u.words_n[a[head+3]]], nt_bytes("pop")) and a[head+5] == 0:
+                x_inst(f, 9, n_expr(e, a[head+4]), -1, 0)
+            else:
+                n_expr(e, first)
+        elif tag == P_TRY:
+            n_handle(e, id, exits, again)
+        elif tag == P_RAISE:
+            if e.handler_f.len() < 2:
+                n_fail(u, at, "raise requires an enclosing try in this function")
+            x_inst(f, 3, n_expr(e, first), -1, e.handler_f[0])
+            n_cleanup(e, e.handler_f[1])
+            e.handler_f.push(x_inst(f, 6, -1, -1, 0))
+            return
+        elif tag == P_RETURN:
+            var value = n_const(f, 0)
+            if first != 0:
+                value = n_expr(e, first)
+            n_cleanup(e, 0)
+            if e.returns_f.len() > 0:
+                x_inst(f, 3, value, -1, e.returns_f[0])
+                e.returns_f.push(x_inst(f, 6, -1, -1, 0))
+            else:
+                x_inst(f, 8, value, -1, 0)
+            return
+        elif tag == P_MATCH:
+            let value = n_expr(e, first)
+            let done = n_vec()
+            var arm = a[first+5]
+            while arm != 0:
+                let pattern = a[arm+4]
+                var skip = -1
+                if a[pattern] == P_LITERAL:
+                    let cond = n_op(f, 42, value, n_expr(e, pattern))
+                    skip = x_inst(f, 7, cond, -1, 0)
+                elif a[pattern] == P_NAME:
+                    let home = n_slot(e, u.words_n[a[pattern+3]], a[arm+2])
+                    x_inst(f, 3, value, -1, home)
+                else:
+                    n_fail(u, a[pattern+3], "expected a scalar pattern")
+                let guard = a[pattern+5]
+                var reject = -1
+                if a[guard] != P_BLOCK:
+                    reject = x_inst(f, 7, n_expr(e, guard), -1, 0)
+                n_block(e, a[arm+7], exits, again)
+                done.push(x_inst(f, 6, -1, -1, 0))
+                if skip >= 0:
+                    x_patch(f, skip, x_here(f))
+                if reject >= 0:
+                    x_patch(f, reject, x_here(f))
+                arm = a[arm+5]
+            for j in 0..done.len():
+                x_patch(f, done[j], x_here(f))
+        elif tag == P_IF:
+            n_if(e, id, exits, again)
+        elif tag == P_LOOP or tag == P_WHILE or tag == P_FOR:
+            n_loop(e, id)
+        elif tag == P_BREAK:
+            n_cleanup(e, e.loop_f)
+            exits.push(x_inst(f, 6, -1, -1, 0))
+            return
+        elif tag == P_CONTINUE:
+            n_cleanup(e, e.loop_f)
+            again.push(x_inst(f, 6, -1, -1, 0))
+            return
+        elif tag == P_REGION or tag == P_UNSAFE:
+            n_block(e, first, exits, again)
+        else:
+            n_fail(u, at, "unsupported statement")
+        id = a[id+5]
+
+fn n_compile(u: NSource, format: Int) -> Vec[Int]:
+    let plan = n_plan(u)
+    if plan.symbols_p[N_MAIN] < 0 or plan.arity_p[N_MAIN] != 0:
+        n_fail(u, 0, "expected fn main()")
+    let obj = x_object()
+    let functions: Vec[XFunction] = Vec.new()
+    let aliases = n_lists()
+    let a = u.tree_n
+    for i in 0..plan.funcs_p.len():
+        let sym = plan.funcs_p[i]
+        let id = plan.decl_p[sym]
+        let f = x_function(plan.arity_p[sym], 0)
+        let locals: Vec[NClosure] = Vec.new()
+        let e = NFrame(plan, n_vec(), n_vec(), f, n_vec(), locals, n_vec(), n_vec(), n_vec(), 0, 0)
+        var node = a[id+4]
+        while node != 0:
+            if a[node] == P_PARAM:
+                let home = n_slot(e, u.words_n[a[node+3]], a[id+2])
+                if a[node+4] != 0:
+                    e.printed_f.push(home)
+                    e.printed_f.push(u.words_n[a[a[node+4]+3]])
+            node = a[node+5]
+        var exits = n_vec()
+        var again = n_vec()
+        n_block(e, a[id+7], exits, again)
+        if exits.len() > 0 or again.len() > 0:
+            n_fail(u, a[id+3], "break or continue outside loop")
+        x_inst(f, 8, n_const(f, 0), -1, 0)
+        let ready = XFunction(f.params_x, e.names_f.len(), f.ops_x, f.lhs_x, f.rhs_x, f.imm_x, f.fix_x)
+        if format == 2:
+            functions.push(ready)
+            let k = u.kinds_n
+            var pos = a[id+1]
+            if pos > 0 and k[pos-1] == 132:
+                pos = pos - 1
+            var alias = n_vec()
+            if pos >= 6 and k[pos-6] == 27 and k[pos-4] == 18 and k[pos-3] == 5 and k[pos-2] == 19 and k[pos-1] == 14:
+                let decorator = u.names_n[u.words_n[pos-5]]
+                if n_eq(decorator, nt_bytes("export")):
+                    alias = u.names_n[u.words_n[pos-3]]
+                    if alias.len() == 0 or n_eq(alias, nt_bytes("_start")) or n_eq(alias, nt_bytes("memory")):
+                        n_fail(u, pos-3, "invalid Wasm export name")
+                    for j in 0..aliases.len():
+                        if n_eq(aliases[j], alias):
+                            n_fail(u, pos-3, "duplicate Wasm export name")
+            aliases.push(alias)
+        else:
+            x_emit(obj, ready)
+    if format == 2:
+        return wn_emit(functions, plan.symbols_p[N_MAIN], aliases)
+    return x_output(obj, plan.symbols_p[N_MAIN], format == 1)

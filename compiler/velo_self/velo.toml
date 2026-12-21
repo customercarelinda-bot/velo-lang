@@ -1,0 +1,7 @@
+[package]
+name = "velo_self"
+version = "3.0.0"
+entry = "src/main.vl"
+
+[build]
+include_dirs = ["include"]

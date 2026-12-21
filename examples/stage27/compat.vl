@@ -1,0 +1,16 @@
+from std.math import gcd as divisor
+from std.io import println as emit
+
+fn sum(a: Int, b: Int) -> Int:
+    return a + b
+
+fn main():
+    emit(40 + 2)
+    let len = 8
+    let scan = "local"
+    var data = [1, 5, 2, 6]
+    emit(sum(len, divisor(12, 6)), scan)
+    let middle = data[1:3]
+    emit(min(middle), max(middle))
+    emit(data |> filter(x => x > 1) |> map(x => x + 1) |> sorted)
+    emit(enumerate([7, 9]), zip([2, 4], [8, 6]))

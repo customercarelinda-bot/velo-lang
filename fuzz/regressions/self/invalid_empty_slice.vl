@@ -1,0 +1,4 @@
+fn main():
+    let xs = [1, 2, 3]
+    let empty = xs[9:9]
+    print(empty.len())

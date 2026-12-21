@@ -1,0 +1,12 @@
+@noarc
+fn first(xs: Vec[Int]) -> Int:
+    return xs[0]
+
+@noarc
+fn consume(move xs: Vec[Int]) -> Int:
+    return xs[0] + xs[1]
+
+fn main():
+    let data = [17, 25]
+    print(first(data))
+    print(consume(move data))

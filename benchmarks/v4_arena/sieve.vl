@@ -1,0 +1,35 @@
+from std.math import bit_and, bit_not, bit_or, bit_xor, shl, trailing_zeros
+
+@inline(never)
+fn sieve(n: Int):
+    # Bit i represents the odd candidate 2*i + 1.
+    odds = (n + 1) / 2
+    var composite = [0] * ((odds + 63) / 64)
+    var p = 3
+    while p * p <= n:
+        i = p / 2
+        if bit_and(composite[i / 64], shl(1, i % 64)) == 0:
+            var j = p * p / 2
+            while j < odds:
+                word = j / 64
+                composite[word] = bit_or(composite[word], shl(1, j % 64))
+                j = j + p
+        p = p + 2
+    var count = 0
+    var total = 0
+    if n >= 2:
+        count = 1
+        total = 2
+    for k in 0..composite.len():
+        var live = bit_not(composite[k])
+        while live != 0:
+            bit = trailing_zeros(live)
+            candidate = k * 128 + 2 * bit + 1
+            if candidate > 1 and candidate <= n:
+                count = count + 1
+                total = total + candidate
+            live = bit_xor(live, shl(1, bit))
+    println(count)
+    println(total)
+
+sieve(input_int())

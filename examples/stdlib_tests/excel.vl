@@ -1,0 +1,60 @@
+import std.excel
+import std.fs
+from std.test import assert, assert_eq, assert_near
+
+struct Skill:
+    cost: Int
+    power: Float
+    label: String
+    active: Bool
+
+@test
+fn worksheet_records():
+    try:
+        let dir = fs.make_temp_dir()?
+        let path = fs.join(dir, "技能.xlsx")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(dir)
+        let rows = [["label", "active", "power", "cost", "编号"],
+                    ["雷电", "true", "2.75", "18", "001"],
+                    ["休息", "false", "0", "-5", "=1+2"]]
+        excel.write_sheet(path, "技能表", rows)
+        let bytes = fs.read_bytes(path)?
+        assert_eq(bytes[0], 80)
+        assert_eq(bytes[1], 75)
+        let table = excel.read_sheet(path, "技能表")
+        assert_eq(table.len(), 2)
+        assert_eq(table.get(0, "编号"), "001")
+        assert_eq(table.column("编号")[1], "=1+2")
+        assert_eq(table.int_at(1, "cost"), -5)
+        let skills = excel.read_sheet_as[Skill](path, "技能表")
+        assert_eq(skills.len(), 2)
+        assert_eq(skills[0].label, "雷电")
+        assert_eq(skills[1].cost, -5)
+        assert_near(skills[0].power, 2.75, 0.0)
+        assert(not skills[1].active)
+        match excel.try_read_sheet(path, "missing"):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+        match excel.try_write_sheet(path, "a/b", rows):
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+        let kept = excel.try_read_sheet(path, "技能表")?
+        assert_eq(kept.get(0, "label"), "雷电")
+        excel.try_write_sheet(path, "空值", [["id", "label"], ["1", ""], ["", ""]])?
+        let blanks = excel.read_sheet(path, "空值")
+        assert_eq(blanks.len(), 2)
+        assert_eq(blanks.row(1).len(), 2)
+        assert_eq(blanks.get(1, "label"), "")
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn main():
+    worksheet_records()
+    print("std.excel ok")

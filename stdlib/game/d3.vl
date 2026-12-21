@@ -1,0 +1,210 @@
+from std.math import sin, cos, sqrt
+
+### Right-handed scene coordinates. +Y points up. An unrotated camera looks down -Z.
+pub struct Vec3:
+    pub x: Float
+    pub y: Float
+    pub z: Float
+
+impl Vec3:
+    pub fn __add__(self, b: Vec3) -> Vec3:
+        return Vec3(self.x + b.x, self.y + b.y, self.z + b.z)
+
+    pub fn __sub__(self, b: Vec3) -> Vec3:
+        return Vec3(self.x - b.x, self.y - b.y, self.z - b.z)
+
+    pub fn __mul__(self, k: Float) -> Vec3:
+        return Vec3(self.x * k, self.y * k, self.z * k)
+
+    pub fn dot(ref self, b: Vec3) -> Float:
+        return self.x * b.x + self.y * b.y + self.z * b.z
+
+    pub fn cross(ref self, b: Vec3) -> Vec3:
+        return Vec3(self.y * b.z - self.z * b.y, self.z * b.x - self.x * b.z, self.x * b.y - self.y * b.x)
+
+    pub fn length(ref self) -> Float:
+        return sqrt(self.dot(self))
+
+    pub fn normalized(ref self) -> Vec3:
+        n = self.length()
+        if n < 0.00000001:
+            return Vec3(0.0, 0.0, 0.0)
+        return self * (1.0 / n)
+
+pub struct Quat:
+    pub x: Float
+    pub y: Float
+    pub z: Float
+    pub w: Float
+
+impl Quat:
+    pub fn identity() -> Quat:
+        return Quat(0.0, 0.0, 0.0, 1.0)
+
+    pub fn axis_angle(axis: Vec3, angle: Float) -> Quat:
+        if axis.length() < 0.00000001:
+            return Quat.identity()
+        v = axis.normalized() * sin(angle * 0.5)
+        return Quat(v.x, v.y, v.z, cos(angle * 0.5))
+
+    pub fn __mul__(self, q: Quat) -> Quat:
+        return Quat(self.w*q.x + self.x*q.w + self.y*q.z - self.z*q.y,
+            self.w*q.y + self.y*q.w + self.z*q.x - self.x*q.z,
+            self.w*q.z + self.z*q.w + self.x*q.y - self.y*q.x,
+            self.w*q.w - self.x*q.x - self.y*q.y - self.z*q.z)
+
+    ### Intrinsic yaw around Y, pitch around X, then roll around Z. All angles in radians.
+    pub fn euler(yaw: Float, pitch: Float = 0.0, roll: Float = 0.0) -> Quat:
+        y = Quat(0.0, sin(0.5 * yaw), 0.0, cos(0.5 * yaw))
+        x = Quat(sin(0.5 * pitch), 0.0, 0.0, cos(0.5 * pitch))
+        z = Quat(0.0, 0.0, sin(0.5 * roll), cos(0.5 * roll))
+        return y * x * z
+
+    pub fn rotate(ref self, point: Vec3) -> Vec3:
+        vector = Vec3(self.x, self.y, self.z)
+        t = vector.cross(point) * 2.0
+        n = vector.dot(vector) + self.w * self.w
+        if n < 0.000000000001:
+            return point
+        return point + (t * self.w + vector.cross(t)) * (1.0 / n)
+
+@extern("velo_game_d3_matrix")
+fn matrix_raw(x: Float, y: Float, z: Float, qx: Float, qy: Float, qz: Float, qw: Float, sx: Float, sy: Float, sz: Float) -> Vec[Float]
+@extern("velo_game_d3_mul")
+fn multiply_raw(a: Vec[Float], b: Vec[Float]) -> Vec[Float]
+@extern("velo_game_d3_project")
+fn project_raw(values: Vec[Float], x: Float, y: Float, z: Float) -> Vec[Float]
+
+### Column-major 4x4 matrix. transform_point includes division by homogeneous w.
+pub struct Mat4:
+    pub elements: Vec[Float]
+
+impl Mat4:
+    pub fn identity() -> Mat4:
+        return Mat4.trs(Vec3(0.0, 0.0, 0.0))
+
+    pub fn trs(position: Vec3, rotation: Quat = Quat(0.0, 0.0, 0.0, 1.0), scale: Vec3 = Vec3(1.0, 1.0, 1.0)) -> Mat4:
+        return Mat4(matrix_raw(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z))
+
+    pub fn __mul__(self, other: Mat4) -> Mat4:
+        return Mat4(multiply_raw(self.elements, other.elements))
+
+    pub fn transform_point(ref self, p: Vec3) -> Vec3:
+        v = project_raw(self.elements, p.x, p.y, p.z)
+        return Vec3(v[0], v[1], v[2])
+
+@extern("velo_game_d3_camera")
+fn camera_raw(x: Float, y: Float, z: Float, a: Float, b: Float, c: Float, fov: Float, near: Float, far: Float) -> Int
+@extern("velo_game_d3_look")
+fn look_raw(id: Int, x: Float, y: Float, z: Float, a: Float, b: Float, c: Float)
+@extern("velo_game_d3_position")
+fn position_raw(id: Int) -> Vec[Float]
+@extern("velo_game_d3_view")
+fn view_raw(id: Int, aspect: Float) -> Vec[Float]
+@extern("velo_game_d3_begin")
+fn begin_raw(id: Int)
+@extern("velo_game_d3_control")
+fn control_raw(id: Int, orbit: Bool, speed: Float, sensitivity: Float)
+
+pub struct Camera3D:
+    id: Int
+
+impl Camera3D:
+    ### Vertical FOV in degrees. Create once after opening the window.
+    pub fn new(eye: Vec3 = Vec3(0.0, 2.5, 6.0), target: Vec3 = Vec3(0.0, 0.0, 0.0), fov: Float = 60.0, near: Float = 0.05, far: Float = 500.0) -> Self:
+        return Camera3D(camera_raw(eye.x, eye.y, eye.z, target.x, target.y, target.z, fov, near, far))
+
+    pub fn position(ref self) -> Vec3:
+        p = position_raw(self.id)
+        return Vec3(p[0], p[1], p[2])
+
+    pub fn look_at(ref self, eye: Vec3, target: Vec3):
+        look_raw(self.id, eye.x, eye.y, eye.z, target.x, target.y, target.z)
+
+    pub fn view_projection(ref self, aspect: Float) -> Mat4:
+        return Mat4(view_raw(self.id, aspect))
+
+    ### WASD to fly, Q/E down/up. Look with right drag or a locked cursor.
+    pub fn fps_controller(ref self, speed: Float = 5.0, sensitivity: Float = 0.003):
+        control_raw(self.id, false, speed, sensitivity)
+
+    ### Drag with the left button to orbit the target. Scroll to zoom.
+    pub fn orbit_controller(ref self, sensitivity: Float = 0.005):
+        control_raw(self.id, true, 0.0, sensitivity)
+
+    ### Activate this camera for the current frame. The Canvas is drawn on top.
+    pub fn begin(ref self):
+        begin_raw(self.id)
+
+@extern("velo_game_d3_primitive")
+fn primitive(kind: Int) -> Int
+@extern("velo_game_d3_load")
+fn load_raw(path: String) -> Int
+@extern("velo_game_d3_texture")
+fn texture_raw(id: Int, path: String) -> Int
+@extern("velo_game_d3_draw")
+fn draw_raw(id: Int, x: Float, y: Float, z: Float, qx: Float, qy: Float, qz: Float, qw: Float, sx: Float, sy: Float, sz: Float, color: Int, grid: Float)
+@extern("velo_game_d3_instances")
+pub fn instances() -> Int
+
+### Centered unit geometry. Spheres and cylinders have radius 0.5.
+pub struct Mesh:
+    id: Int
+
+impl Mesh:
+    pub fn cube() -> Mesh:
+        return Mesh(primitive(0))
+
+    pub fn sphere() -> Mesh:
+        return Mesh(primitive(1))
+
+    pub fn plane() -> Mesh:
+        return Mesh(primitive(2))
+
+    pub fn cylinder() -> Mesh:
+        return Mesh(primitive(3))
+
+    ### Return a cached copy with a PNG or JPEG diffuse map.
+    pub fn textured(ref self, path: String) -> Mesh:
+        return Mesh(texture_raw(self.id, path))
+
+    ### Optional grid spacing is in world units on the XZ plane.
+    pub fn draw(ref self, position: Vec3, color: Int = 0xFFFFFFFF, rotation: Quat = Quat(0.0, 0.0, 0.0, 1.0), scale: Vec3 = Vec3(1.0, 1.0, 1.0), grid: Float = 0.0):
+        draw_raw(self.id, position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z, color, grid)
+
+pub struct Model:
+    id: Int
+
+impl Model:
+    ### Load a static GLB, glTF or OBJ with diffuse textures. Cached by canonical path.
+    pub fn load(path: String) -> Self:
+        return Model(load_raw(path))
+
+    pub fn draw(ref self, position: Vec3, color: Int = 0xFFFFFFFF, rotation: Quat = Quat(0.0, 0.0, 0.0, 1.0), scale: Vec3 = Vec3(1.0, 1.0, 1.0)):
+        draw_raw(self.id, position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z, color, 0.0)
+
+@extern("velo_game_d3_sun")
+fn directional_raw(x: Float, y: Float, z: Float, color: Int, power: Float, shadows: Bool)
+@extern("velo_game_d3_point")
+fn point_raw(x: Float, y: Float, z: Float, color: Int, power: Float, range: Float)
+
+### Direction follows the light rays. Light colors are packed RRGGBBAA.
+pub fn sun(direction: Vec3, color: Int = 0xFFF0D8FF, power: Float = 1.6, shadows: Bool = true):
+    directional_raw(direction.x, direction.y, direction.z, color, power, shadows)
+
+### Submit up to eight point lights each frame. Range is measured in scene units.
+pub fn point_light(position: Vec3, color: Int, power: Float = 1.0, radius: Float = 5.0):
+    point_raw(position.x, position.y, position.z, color, power, radius)
+
+@extern("velo_game_d3_ambient")
+pub fn ambient(color: Int, power: Float = 0.3)
+
+@extern("velo_game_d3_sky")
+pub fn sky(top: Int, bottom: Int)
+
+### Load an equirectangular sky panorama. An empty path restores the procedural sky.
+@extern("velo_game_d3_skybox")
+pub fn skybox(path: String)
+
+@extern("velo_game_d3_fog")
+pub fn fog(color: Int, density: Float = 0.02)

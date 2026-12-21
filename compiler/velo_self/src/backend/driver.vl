@@ -1,0 +1,65 @@
+include <backend/driver.vlh>
+
+fn n_usage():
+    nt_say(nt_bytes("velo_self 3.0.0 (freestanding)"))
+    nt_say(nt_bytes("build <file.vl|project> [-I dir] [-O3] [--target windows-x86_64|wasm32-wasi] [--emit-obj] [-o output]"))
+
+fn native_main():
+    let args = nt_args()
+    var input = n_vec()
+    var output = n_vec()
+    var dirs = n_lists()
+    var format = 0
+    var build = false
+    var i = 0
+    while i < args.len():
+        let arg = args[i]
+        i = i + 1
+        if n_eq(arg, nt_bytes("--help")) or n_eq(arg, nt_bytes("--version")):
+            n_usage()
+            return
+        elif n_eq(arg, nt_bytes("build")) and not build:
+            build = true
+        elif n_eq(arg, nt_bytes("-O3")) or n_eq(arg, nt_bytes("--no-pch")):
+            continue
+        elif n_eq(arg, nt_bytes("--emit-obj")):
+            if format == 2:
+                n_usage()
+                nt_exit(2)
+            format = 1
+        elif n_eq(arg, nt_bytes("-o")) and i < args.len():
+            output = args[i]
+            i = i + 1
+        elif n_eq(arg, nt_bytes("-I")) and i < args.len():
+            dirs.push(args[i])
+            i = i + 1
+        elif n_eq(arg, nt_bytes("--target")) and i < args.len():
+            if n_eq(args[i], nt_bytes("wasm32-wasi")) and format == 0:
+                format = 2
+            elif not n_eq(args[i], nt_bytes("windows-x86_64")):
+                n_usage()
+                nt_exit(2)
+            i = i + 1
+        elif arg.len() > 0 and arg[0] != 45 and input.len() == 0:
+            input = arg
+        else:
+            n_usage()
+            nt_exit(2)
+    if input.len() == 0 or not build:
+        n_usage()
+        nt_exit(2)
+    if output.len() == 0:
+        output = nt_bytes("a.exe")
+        if format == 1:
+            output = nt_bytes("a.obj")
+        if format == 2:
+            output = nt_bytes("a.wasm")
+    var u = n_source()
+    n_load(u, input, dirs)
+    for path in 0..u.paths_n.len():
+        if n_eq(n_path_key(output), n_path_key(u.paths_n[path])):
+            n_fail(u, 0, "output would overwrite a source file")
+    let image = n_compile(u, format)
+    if image.len() == 0 or nt_write(output, image) != 0:
+        nt_say(nt_bytes("failed to emit output, check target support and destination"))
+        nt_exit(1)

@@ -1,0 +1,22 @@
+from std.async import join
+from std.task import sleep_ms
+
+async fn abandoned():
+    println("unreachable")
+
+async fn twice(n: Int) -> Int:
+    await sleep_ms(1)
+    return n * 2
+
+async fn answer(label: String) -> String:
+    left = twice(10)
+    right = spawn twice(11)
+    total = await left + await right
+    return f"{label} = {total}"
+
+fn main():
+    unused = abandoned()
+    pending = answer("sum")
+    println("created")
+    handle = spawn pending
+    println(join(handle))

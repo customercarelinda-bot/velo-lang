@@ -1,0 +1,42 @@
+import std.async as jobs
+from std.sync import channel, mutex, Channel, Mutex
+from std.test import assert_eq, assert
+
+struct Count:
+    number: Int
+
+fn produce(out: Channel[String], total: Mutex[Int]) -> Int:
+    total.update(lambda (n: Int) => n + 1)
+    assert(out.send("ready"))
+    out.close()
+    return 7
+
+fn main():
+    let messages = channel[String](1)
+    let total = mutex(40)
+    let task = jobs.spawn(lambda () => produce(messages, total))
+    total.update(lambda (n: Int) => n + 1)
+    match messages.recv():
+        case Some(s):
+            assert_eq(s, "ready")
+        case none:
+            assert(false)
+    assert_eq(jobs.join(task), 7)
+    match messages.recv():
+        case Some(s):
+            assert(false)
+        case none:
+            assert(not messages.send("closed"))
+    assert_eq(total.get(), 42)
+    let label = mutex("before")
+    assert_eq(label.swap("after"), "before")
+    assert_eq(label.update(lambda (s: String) => s + "!"), "after!")
+    assert_eq(label.get(), "after!")
+    let score = mutex(Count(10))
+    var snapshot = score.get()
+    snapshot.number = 12
+    assert_eq(score.get().number, 10)
+    var updated = score.update(lambda (c: Count) => Count(c.number + 1))
+    updated.number = 15
+    assert_eq(score.get().number, 11)
+    print("std.sync ok")

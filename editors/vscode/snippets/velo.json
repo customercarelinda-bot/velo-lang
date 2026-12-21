@@ -1,0 +1,185 @@
+{
+  "VeloPlay game": {
+    "prefix": "vgame",
+    "body": [
+      "@game(title: \"${1:VeloPlay}\", width: ${2:960}, height: ${3:540}, fps: 60, vsync: true, resizable: true)",
+      "fn update(dt):",
+      "\tif input.pressed(Key.Space):",
+      "\t\tsfx.jump()",
+      "",
+      "fn draw(g):",
+      "\tg.clear_color(Color.Navy)",
+      "\tg.circle(200.0, 150.0, 30.0, Color.${0:Gold})"
+    ],
+    "description": "VeloPlay 游戏入口，按空格播放音效"
+  },
+  "Persisted progress": {
+    "prefix": "vsave",
+    "body": [
+      "@derive(Debug, Clone, Eq, Json, Save)",
+      "struct ${1:Progress}:",
+      "\t${2:score}: ${0:Int}"
+    ],
+    "description": "生成可保存、克隆及序列化的进度记录"
+  },
+  "Particle layout": {
+    "prefix": "vsoa",
+    "body": [
+      "@soa",
+      "struct ${1:Particle}:",
+      "\t${2:x}: Float",
+      "\t${0:vx}: Float"
+    ],
+    "description": "为 Vec 中的粒子声明分列存储布局"
+  },
+  "Main entry point": {
+    "prefix": "main",
+    "body": [
+      "fn main():",
+      "\t${0:print(\"Hello, Velo!\")}"
+    ],
+    "description": "Executable entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:double}(${2:n}: ${3:Int}) -> ${4:Int}:",
+      "\treturn ${0:$2 * 2}"
+    ],
+    "description": "Function with a typed argument and result"
+  },
+  "Async function": {
+    "prefix": "asyncfn",
+    "body": [
+      "async fn ${1:run}():",
+      "\t${0:return}"
+    ],
+    "description": "Asynchronous function"
+  },
+  "Documentation": {
+    "prefix": "doc",
+    "body": [
+      "### ${0:Description}"
+    ],
+    "description": "Documentation comment"
+  },
+  "Conditional": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition}:",
+      "\t${0:return}"
+    ],
+    "description": "Conditional block"
+  },
+  "Conditional with fallback": {
+    "prefix": "ifelse",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:print(\"yes\")}",
+      "else:",
+      "\t${0:print(\"no\")}"
+    ],
+    "description": "Conditional block with a fallback"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items}:",
+      "\t${0:print($1)}"
+    ],
+    "description": "Iterate over a collection"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition}:",
+      "\t${0:break}"
+    ],
+    "description": "Loop with a condition"
+  },
+  "Match option": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value}:",
+      "\tcase Some(${2:item}):",
+      "\t\t${3:print($2)}",
+      "\tcase none:",
+      "\t\t${0:print(\"missing\")}"
+    ],
+    "description": "Match both cases of an Option"
+  },
+  "Record": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Point}:",
+      "\t${2:x}: ${3:Int}",
+      "\t${4:y}: ${0:Int}"
+    ],
+    "description": "Value type with two fields"
+  },
+  "Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Counter}:",
+      "\t${2:value}: ${0:Int}"
+    ],
+    "description": "Reference type"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Status}:",
+      "\t${2:Ready}",
+      "\t${0:Pending}"
+    ],
+    "description": "Enum with two variants"
+  },
+  "Trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Describe}:",
+      "\tfn ${2:describe}(ref self) -> ${0:String}"
+    ],
+    "description": "Trait with a method signature"
+  },
+  "Implementation": {
+    "prefix": "impl",
+    "body": [
+      "impl ${1:Point}:",
+      "\tfn ${2:value}(ref self) -> ${3:Int}:",
+      "\t\treturn ${0:self.x}"
+    ],
+    "description": "Inherent method"
+  },
+  "Import members": {
+    "prefix": "from",
+    "body": [
+      "from ${1:std.math} import ${0:gcd}"
+    ],
+    "description": "Import names from a module"
+  },
+  "Print interpolated value": {
+    "prefix": "pf",
+    "body": [
+      "print(f\"${1:value} = {${0:$1}}\")"
+    ],
+    "description": "Print a labeled value"
+  },
+  "Deferred cleanup": {
+    "prefix": "defer",
+    "body": [
+      "defer:",
+      "\t${0:print(\"done\")}"
+    ],
+    "description": "Execute cleanup at block exit"
+  },
+  "Unit test": {
+    "prefix": "test",
+    "body": [
+      "@test",
+      "fn ${1:example}():",
+      "\t${0:std.test.assert_eq(6 * 7, 42)}"
+    ],
+    "description": "Discoverable test for velo test"
+  }
+}

@@ -1,0 +1,2 @@
+fn perimeter(side: Int) -> Int:
+    return 4 * side

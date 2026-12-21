@@ -1,0 +1,22 @@
+include <backend/regalloc.vlh>
+
+fn wm_put(mut b: Vec[Int], values: Vec[Int])
+fn wm_u(mut b: Vec[Int], value: Int)
+fn wm_s(mut b: Vec[Int], value: Int)
+fn wm_blob(mut b: Vec[Int], value: Vec[Int])
+fn wm_section(mut b: Vec[Int], id: Int, contents: Vec[Int])
+fn wm_op(mut b: Vec[Int], op: Int, id: Int)
+fn wm_i32(mut b: Vec[Int], value: Int)
+fn wm_i64(mut b: Vec[Int], value: Int)
+fn wm_get(mut b: Vec[Int], id: Int)
+fn wm_set(mut b: Vec[Int], id: Int)
+fn wm_call(mut b: Vec[Int], id: Int)
+fn wn_write(fd: Int) -> Vec[Int]
+fn wn_number(output: Int) -> Vec[Int]
+fn wn_char(fd: Int) -> Vec[Int]
+fn wn_read(next_byte: Int) -> Vec[Int]
+fn wn_alloc() -> Vec[Int]
+fn wn_vec(alloc: Int) -> Vec[Int]
+fn wn_push(alloc: Int) -> Vec[Int]
+fn wn_at() -> Vec[Int]
+fn wn_emit(functions: Vec[XFunction], main_symbol: Int, aliases: Vec[Vec[Int]]) -> Vec[Int]

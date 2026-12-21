@@ -1,0 +1,17 @@
+import std.time as time
+from std.test import assert, assert_eq
+
+fn main():
+    let epoch = time.timestamp_ns()
+    assert(epoch > 0)
+    assert(time.timestamp() >= epoch / 1_000_000_000)
+    let before = time.monotonic_ns()
+    let timer = time.now()
+    let values: Vec[Int] = Vec.new()
+    let total = time.benchmark(16, lambda () => values.push(1))
+    assert_eq(values.len(), 16)
+    assert(timer.elapsed_ns() >= total)
+    let elapsed = time.elapsed_ms(timer)
+    assert(timer.elapsed_ms() >= elapsed)
+    assert(time.monotonic_ns() >= before)
+    print("std.time ok")

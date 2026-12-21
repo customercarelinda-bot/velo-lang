@@ -1,0 +1,5 @@
+a = input_ints()
+b = input_ints()
+for i in [0, 2]:
+    row = [a[i] * b[j] + a[i+1] * b[j+2] for j in 0..2]
+    println(row[0], row[1])

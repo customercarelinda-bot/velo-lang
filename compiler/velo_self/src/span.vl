@@ -1,0 +1,32 @@
+include <span.vlh>
+
+### Half-open UTF-8 byte range and one-based Unicode scalar position.
+struct SourceSpan:
+    pub start: Int
+    pub end: Int
+    pub line: Int
+    pub column: Int
+    pub left: Int
+    pub right: Int
+
+fn source_span(text: String, start: Int, end: Int) -> SourceSpan:
+    let data = std.str.bytes(text)
+    var line = 1
+    var left = 0
+    var i = 0
+    while i < start and i < data.len():
+        if data[i] == 10 or data[i] == 13:
+            if data[i] == 13 and i + 1 < start and data[i + 1] == 10:
+                i = i + 1
+            left = i + 1
+            line = line + 1
+        i = i + 1
+    var right = i
+    while right < data.len() and data[right] != 10 and data[right] != 13:
+        right = right + 1
+    var stop = end
+    if stop > right:
+        stop = right
+    if stop < i:
+        stop = i
+    return SourceSpan(i, stop, line, std.str.char_len(text[left:i]) + 1, left, right)

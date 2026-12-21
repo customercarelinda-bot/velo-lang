@@ -1,0 +1,9 @@
+# 输出 Velo 文件图标的 CSS 调色板
+fn main():
+    print(":root {")
+    print("    --velo-azure: #007BFF;")
+    print("    --velo-midnight: #050B40;")
+    print("    --velo-cobalt: #0052FF;")
+    print("    --velo-cyan: #00EFF5;")
+    print("    --velo-amber: #FFCA05;")
+    print("}")

@@ -1,0 +1,28 @@
+include <diag.vlh>
+
+fn diag_width(text: String) -> Int:
+    let bytes_in_line = std.str.bytes(text)
+    var width = 0
+    for b in bytes_in_line:
+        if b == 9:
+            width = width + 4
+        elif b < 128 or b >= 192 and b < 224:
+            width = width + 1
+        elif b >= 224:
+            width = width + 2
+    return width
+
+fn diagnostic(path: String, text: String, span: SourceSpan, message: String, help: String, color: Bool):
+    var red = ""
+    var clear = ""
+    if color:
+        red = "\u{1b}[1;31m"
+        clear = "\u{1b}[0m"
+    let row = std.str.replace(text[span.left:span.right], "\t", "    ")
+    let indent = std.fmt.pad_left("", diag_width(text[span.left:span.start]))
+    let width = diag_width(text[span.start:span.end])
+    let mark = std.str.replace(std.fmt.pad_left("~", width), " ", "~")
+    print(f"{path}:{span.line}:{span.column} {red}错误 / error{clear} {message}")
+    print(f"  | {row}")
+    print(f"  | {indent}{red}{mark}{clear}")
+    print(f"建议 / help  {help}")

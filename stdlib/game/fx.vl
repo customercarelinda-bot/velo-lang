@@ -1,0 +1,143 @@
+from std.game import Canvas, Vec2, time_elapsed
+
+### Normalized easing curves. Back and Elastic can overshoot.
+pub const Linear: Int = 0
+pub const EaseInQuad: Int = 1
+pub const EaseOutQuad: Int = 2
+pub const EaseInOutQuad: Int = 3
+pub const EaseInCubic: Int = 4
+pub const EaseOutCubic: Int = 5
+pub const EaseInOutCubic: Int = 6
+pub const EaseInQuart: Int = 7
+pub const EaseOutQuart: Int = 8
+pub const EaseInOutQuart: Int = 9
+pub const EaseInQuint: Int = 10
+pub const EaseOutQuint: Int = 11
+pub const EaseInOutQuint: Int = 12
+pub const EaseInSine: Int = 13
+pub const EaseOutSine: Int = 14
+pub const EaseInOutSine: Int = 15
+pub const EaseInExpo: Int = 16
+pub const EaseOutExpo: Int = 17
+pub const EaseInOutExpo: Int = 18
+pub const EaseInCirc: Int = 19
+pub const EaseOutCirc: Int = 20
+pub const EaseInOutCirc: Int = 21
+pub const EaseInBack: Int = 22
+pub const EaseOutBack: Int = 23
+pub const EaseInOutBack: Int = 24
+pub const EaseInBounce: Int = 25
+pub const EaseOutBounce: Int = 26
+pub const EaseInOutBounce: Int = 27
+pub const EaseInElastic: Int = 28
+pub const EaseOutElastic: Int = 29
+pub const EaseInOutElastic: Int = 30
+
+@extern("velo_game_fx_tween")
+fn sample_curve(start: Float, end: Float, progress: Float, curve: Int) -> Float
+
+### A time-stamped tween follows simulation time, including pause and slow motion.
+pub struct Tween:
+    start: Float
+    end: Float
+    duration: Float
+    ease: Int
+    created: Float
+
+impl Tween:
+    pub fn new(start: Float, end: Float, duration: Float, ease: Int = 0) -> Self:
+        return Tween(start, end, duration, ease, time_elapsed())
+
+    ### Direct interpolation with normalized progress in 0..1.
+    pub fn value(start: Float, end: Float, progress: Float, ease: Int = 0) -> Float:
+        return sample_curve(start, end, progress, ease)
+
+    ### Explicit elapsed time in seconds. Non-positive durations finish immediately.
+    pub fn at(ref self, elapsed: Float) -> Float:
+        if self.duration <= 0.0:
+            return self.end
+        return sample_curve(self.start, self.end, elapsed / self.duration, self.ease)
+
+    pub fn current(ref self) -> Float:
+        return self.at(time_elapsed() - self.created)
+
+    pub fn done(ref self) -> Bool:
+        return time_elapsed() - self.created >= self.duration
+
+@extern("velo_game_fx_new")
+fn emitter_new(x: Float, y: Float, rate: Float, gx: Float, gy: Float, color: Int, end_color: Int, size: Float, end_size: Float, curve: Int, life: Float, speed: Float, direction: Float, spread: Float, blend: Int) -> Int
+
+@extern("velo_game_fx_position")
+fn emitter_position(id: Int, x: Float, y: Float)
+
+@extern("velo_game_fx_rate")
+fn emitter_rate(id: Int, rate: Float)
+
+@extern("velo_game_fx_enable")
+fn emitter_enable(id: Int, enabled: Bool)
+
+@extern("velo_game_fx_remove")
+fn emitter_remove(id: Int)
+
+@extern("velo_game_fx_emit")
+fn emitter_emit(id: Int, count: Int)
+
+### Persistent emitter. The window advances all emitters once per frame.
+pub struct ParticleEmitter:
+    pub id: Int
+
+impl ParticleEmitter:
+    ### Rate is particles per second. Sizes are diameters. Direction and spread are radians.
+    ### Gravity uses world units per second squared. Omit end_color to fade to transparent.
+    pub fn new(x: Float = 0.0, y: Float = 0.0, rate: Float = 30.0, gravity: Vec2 = Vec2(0.0, 0.0), color: Int = 4294967295, end_color: Int = -1, size: Float = 8.0, end_size: Float = 0.0, curve: Int = 0, life: Float = 0.8, speed: Float = 90.0, direction: Float = -1.5707963267948966, spread: Float = 6.283185307179586, blend: Int = 0) -> Self:
+        return ParticleEmitter(emitter_new(x, y, rate, gravity.x, gravity.y, color, end_color, size, end_size, curve, life, speed, direction, spread, blend))
+
+    pub fn position(ref self, x: Float, y: Float):
+        emitter_position(self.id, x, y)
+
+    pub fn set_rate(ref self, particles_per_second: Float):
+        emitter_rate(self.id, particles_per_second)
+
+    ### Add particles immediately, even when continuous emission has stopped.
+    pub fn emit(ref self, count: Int = 1):
+        emitter_emit(self.id, count)
+
+    pub fn stop(ref self):
+        emitter_enable(self.id, false)
+
+    pub fn start(ref self):
+        emitter_enable(self.id, true)
+
+    ### Retire the handle. Existing particles finish their lifetimes.
+    pub fn remove(ref self):
+        emitter_remove(self.id)
+
+### One-shot spray of bright, falling sparks.
+@extern("velo_game_fx_burst")
+pub fn burst(x: Float, y: Float, color: Int = 4290792703, count: Int = 32, speed: Float = 180.0, life: Float = 0.6)
+
+### Emit expanding smoke that rises and dissipates.
+@extern("velo_game_fx_smoke")
+pub fn smoke(x: Float, y: Float, count: Int = 6, size: Float = 20.0, life: Float = 1.2, color: Int = 3033121648)
+
+### Call once per moving object per frame. Give each object its own channel.
+@extern("velo_game_fx_trail")
+pub fn trail(x: Float, y: Float, color: Int = 956168447, size: Float = 10.0, life: Float = 0.32, channel: Int = 0)
+
+@extern("velo_game_fx_count")
+pub fn count() -> Int
+
+### Clear all live particles. Registered emitters keep their settings.
+@extern("velo_game_fx_clear")
+pub fn clear()
+
+### For headless simulations. Window.next_frame already advances effects.
+@extern("velo_game_fx_update")
+pub fn update(dt: Float)
+
+@extern("velo_game_fx_draw")
+fn draw_particles()
+
+### Draw the session pool with the current camera. The pool holds up to 65,536 particles.
+pub fn draw(g: Canvas):
+    draw_particles()

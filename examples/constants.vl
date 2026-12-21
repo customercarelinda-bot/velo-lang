@@ -1,0 +1,10 @@
+### 编译器先解析常量之间的依赖，再将求得的值交给 main。
+const NAME: String = "Ve" + "lo"
+const ANSWER: Int = BASE * 2
+const BASE: Int = 0x15
+const CORRECT: Bool = ANSWER == 42
+
+fn main():
+    print(NAME)
+    print(ANSWER)
+    print(CORRECT)

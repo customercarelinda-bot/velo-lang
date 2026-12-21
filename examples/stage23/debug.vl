@@ -1,0 +1,21 @@
+struct Position:
+    x: Int
+    y: Int
+
+fn add_at(pos: Position, values: Vec[Int], index: Int) -> Int:
+    let delta = values[index]
+    return pos.x + pos.y + delta
+
+fn main():
+    let pos = Position(20, 10)
+    let ratio = 1.25
+    let label = "调试 Velo"
+    let values = [3, 5, 7]
+    let scores: Map[String, Int] = Map.new()
+    scores.insert("first", 3)
+    scores.insert("second", 5)
+    var total = 0
+    for i in 0..3:
+        let result = add_at(pos, values, i)
+        total = total + result
+    print(f"{label} {ratio} {total}")

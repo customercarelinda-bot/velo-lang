@@ -1,0 +1,6 @@
+from std.img import Image, hex
+fn main():
+    let src = Image.new(480, 240, hex("#149aff"))
+    let icon = src.crop(0, 0, 240, 240)
+    icon.resize(64, 64, "nearest")
+    println(f"{icon.width()} × {icon.height()}")

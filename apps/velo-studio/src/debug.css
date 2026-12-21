@@ -1,0 +1,100 @@
+.vs-debug {
+  background: var(--side);
+  color: var(--text);
+  height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.vs-debug svg { flex: none; }
+.vs-debug button {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+  padding: 0;
+  min-width: 0;
+  cursor: pointer;
+}
+.vs-debug button:enabled:hover { background: var(--hover); }
+.vs-debug button:disabled { opacity: .35; cursor: default; }
+.vs-debug button:focus-visible,
+.vs-debug summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.vs-debug .dbg-bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 7px 10px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+}
+.vs-debug .dbg-action { width: 30px; height: 29px; border-radius: 5px; display: grid; place-items: center; }
+.vs-debug .dbg-action:first-child { color: var(--accent); }
+.vs-debug .dbg-action:last-child { color: var(--red); margin-left: auto; }
+.vs-debug .dbg-state { display: flex; align-items: flex-start; gap: 8px; padding: 12px; font-size: 12px; color: var(--dim); }
+.vs-debug .dbg-state svg { margin-top: 1px; }
+.vs-debug .dbg-state[data-phase="paused"],
+.vs-debug .dbg-state[data-phase="running"] { color: var(--accent); }
+.vs-debug .dbg-section { border-top: 1px solid var(--line); padding-bottom: 5px; }
+.vs-debug summary { cursor: pointer; user-select: none; }
+.vs-debug summary::marker { color: var(--dim); font-size: 10px; }
+.vs-debug summary:hover { background: var(--hover); }
+.vs-debug .dbg-heading { font-size: 12px; font-weight: 600; padding: 8px 12px; }
+.vs-debug .dbg-note { font-size: 12px; padding: 3px 14px 11px; color: var(--dim); }
+.vs-debug .dbg-frame {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 12px;
+}
+.vs-debug .dbg-frame.chosen { background: var(--hover); color: var(--accent); }
+.vs-debug small { font-size: 11px; color: var(--dim); }
+.vs-debug .dbg-frame small { margin-left: auto; max-width: 48%; flex-shrink: 0; }
+.vs-debug .dbg-frame span,
+.vs-debug .dbg-frame small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-debug .dbg-point {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  padding: 3px 10px;
+}
+.vs-debug .dbg-jump { font-size: 12px; text-align: left; padding: 4px 3px; border-radius: 4px; }
+.vs-debug .dbg-jump::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--red); }
+.vs-debug .dbg-condition {
+  padding: 4px 6px;
+  background: var(--bg);
+  font-size: 12px;
+  font-family: Consolas, "Microsoft YaHei UI", monospace;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  min-width: 0;
+}
+.vs-debug .dbg-condition:focus { outline: none; border-color: var(--accent); }
+.vs-debug .dbg-unbound,
+.vs-debug .dbg-bound { grid-column: 1/-1; font-size: 11px; color: var(--dim); }
+.vs-debug .dbg-unbound { color: var(--red); }
+.vs-debug .dbg-variable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  padding: 3px 12px;
+  overflow-wrap: anywhere;
+}
+.vs-debug .dbg-variable:hover { background: var(--hover); }
+.vs-debug .dbg-variable b { color: var(--accent); font-weight: 500; }
+.vs-debug .dbg-variable span { user-select: text; }
+.vs-debug .dbg-tree > summary { padding-left: 10px; }
+.vs-debug .dbg-tree > summary .dbg-variable { display: inline-flex; vertical-align: middle; max-width: calc(100% - 14px); padding-left: 0; }
+.vs-debug .dbg-children { margin-left: 15px; border-left: 1px solid var(--line); }
+.vs-debug .dbg-more { padding: 4px 12px; color: var(--accent); font-size: 12px; }

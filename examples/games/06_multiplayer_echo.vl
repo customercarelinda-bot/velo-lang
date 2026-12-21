@@ -1,0 +1,218 @@
+# Twin beacons. Launch once. Each window owns its own client and position.
+# TCP carries the handshake and receipts. UDP snapshots are never simulated locally.
+from std.game import Window, Canvas, Align, Key, input, time, local_peer_port, launch_peer, place_peer
+from std.game.net import NetServer, NetClient, decode, lerp_state, last_error
+from std.os import env_or
+from std.math import sin, cos
+from std.time import now
+from std.test import assert
+
+struct Snapshot:
+    owner: Int
+    frame: Int
+    x: Float
+    y: Float
+
+enum Control:
+    Ready
+    Verified(Int)
+
+const CYAN: Int = 0x49E7D3FF
+const GOLD: Int = 0xFFBA66FF
+const DIM: Int = 0x9BADCAFF
+const INK: Int = 0x0A142BFF
+
+# Check ownership before broadcasting. An invalid packet cannot advance the game.
+fn relay(server: NetServer):
+    for i in 0..server.poll():
+        packet = server.recv()
+        if packet.udp:
+            match decode[Snapshot](packet.data):
+                case Ok(state):
+                    if state.owner == packet.peer and state.x >= 46.0 and state.x <= 514.0 and state.y >= 132.0 and state.y <= 316.0:
+                        server.broadcast_raw(packet.data, packet.room, udp: true)
+                case Err(reason):
+                    continue
+        else:
+            match decode[Control](packet.data):
+                case Ok(control):
+                    match control:
+                        case Control.Verified(id):
+                            if id == packet.peer:
+                                server.broadcast_raw(packet.data, packet.room)
+                        case Control.Ready:
+                            continue
+                case Err(reason):
+                    continue
+
+fn beacon(g: Canvas, x: Float, y: Float, color: Int, label: String, local: Bool):
+    g.circle(x, y, 26.0, color, opacity: 0.10)
+    if local:
+        g.circle(x, y, 23.0 + 2.0 * sin(time.elapsed() * 4.0), color, stroke: 1.5)
+    g.ellipse(x, y + 17.0, 16.0, 4.0, 0x040A1D80)
+    g.round_rect(x - 17.0, y - 11.0, 34.0, 26.0, 9.0, color)
+    g.round_rect(x - 13.0, y - 6.0, 26.0, 14.0, 6.0, INK)
+    g.line(x, y - 9.0, x, y - 17.0, color, 2.0)
+    g.circle(x, y - 17.0, 3.0, color)
+    g.circle(x - 5.0, y + 1.0, 2.6, 0xFFFFFFFF)
+    g.circle(x + 5.0, y + 1.0, 2.6, 0xFFFFFFFF)
+    g.text(label, x, y - 45.0, 14.0, color, align: Align.Center)
+
+fn arena(g: Canvas, title: String, tint: Int, online: Bool, received: Int, ping: Int):
+    g.clear_color(INK)
+    g.text("V E L O P L A Y    /    0 6", 22.0, 13.0, 13.0, tint)
+    g.text("双星信标", 20.0, 32.0, 29.0)
+    g.text(title, 541.0, 33.0, 22.0, tint, align: Align.Right)
+    g.round_rect(18.0, 80.0, 524.0, 272.0, 16.0, 0x101F39FF)
+    g.round_rect(18.0, 80.0, 524.0, 272.0, 16.0, 0x284263FF, stroke: 1.5)
+    var gy = 96.0
+    while gy <= 336.0:
+        g.line(34.0, gy, 526.0, gy, 0x192F4FFF)
+        gy = gy + 24.0
+    var gx = 40.0
+    while gx <= 520.0:
+        g.line(gx, 96.0, gx, 336.0, 0x192F4FFF)
+        gx = gx + 24.0
+    g.circle(280.0, 216.0, 61.0, 0x2D4869FF, stroke: 1.8)
+    g.circle(280.0, 216.0, 54.0, 0x28446AFF, stroke: 1.0)
+    g.line(270.0, 216.0, 290.0, 216.0, 0x395878FF, 2.0)
+    g.line(280.0, 206.0, 280.0, 226.0, 0x395878FF, 2.0)
+    if online:
+        g.circle(29.0, 382.0, 5.0, CYAN)
+        g.text("TCP  在线", 43.0, 369.0, 17.0)
+        g.text(f"UDP  收到 {received} 帧", 280.0, 369.0, 17.0, tint, align: Align.Center)
+        g.text(f"RTT   {ping} ms", 539.0, 369.0, 17.0, DIM, align: Align.Right)
+    else:
+        g.circle(29.0, 382.0, 5.0, GOLD)
+        g.text("正在连接另一位玩家…", 43.0, 369.0, 17.0, DIM)
+    g.text("点击窗口后用 WASD 或方向键移动", 21.0, 410.0, 16.0, DIM)
+    g.text("ESC  退出", 539.0, 410.0, 16.0, DIM, align: Align.Right)
+
+fn main():
+    test = env_or("VELOPLAY_NETWORK_TEST", "") == "1"
+    guest_port = local_peer_port()
+    host = guest_port == 0
+    var server = NetServer.offline()
+    var port = guest_port
+    var title = "P2   /   访客"
+    var tint = GOLD
+    var second = CYAN
+    var start_x = 416.0
+    if host:
+        server = NetServer.listen("127.0.0.1", 0)
+        assert(server.valid())
+        port = server.port()
+        title = "P1   /   房主"
+        tint = CYAN
+        second = GOLD
+        start_x = 144.0
+    client = NetClient.connect("127.0.0.1", port)
+    if not client.valid():
+        println(last_error())
+        server.close()
+        assert(false)
+        return
+    window = Window.open(f"VeloPlay   /   双星信标   /   {title}", width: 560, height: 452, fps: 60, resizable: false)
+    defer:
+        window.close()
+        client.close()
+        server.close()
+    place_peer(not host)
+    if host:
+        assert(launch_peer(port))
+    g = window.canvas()
+    started = now()
+    var x = start_x
+    var y = 216.0
+    var tx = 560.0 - start_x
+    var ty = 216.0
+    var rx = tx
+    var ry = ty
+    var frame = 0
+    var last = -1
+    var received = 0
+    var changes = 0
+    var welcomed = false
+    var online = false
+    var sent_receipt = false
+    var got_receipt = false
+    var own_echo = false
+    var ping = -1
+    var success = false
+    while window.next_frame():
+        if input.pressed(Key.Escape):
+            break
+        if host:
+            relay(server)
+            if not welcomed and server.peers() == 2:
+                welcomed = server.broadcast(Control.Ready)
+        for i in 0..client.poll():
+            packet = client.recv()
+            if packet.udp:
+                match decode[Snapshot](packet.data):
+                    case Ok(state):
+                        if state.owner != client.peer_id() and state.frame > last:
+                            if last >= 0 and (state.x != tx or state.y != ty):
+                                changes = changes + 1
+                            tx = state.x
+                            ty = state.y
+                            last = state.frame
+                            received = received + 1
+                    case Err(reason):
+                        continue
+            else:
+                match decode[Control](packet.data):
+                    case Ok(control):
+                        match control:
+                            case Control.Ready:
+                                online = true
+                            case Control.Verified(id):
+                                if id != client.peer_id():
+                                    got_receipt = true
+                                else:
+                                    own_echo = true
+                    case Err(reason):
+                        continue
+        dt = time.dt()
+        if test:
+            angle = time.elapsed() * 2.4
+            if host:
+                x = start_x + 67.0 * sin(angle)
+                y = 216.0 + 57.0 * cos(angle)
+            else:
+                x = start_x + 60.0 * cos(angle)
+                y = 216.0 - 68.0 * sin(angle)
+        else:
+            var direction = input.wasd()
+            if direction.x == 0.0 and direction.y == 0.0:
+                direction = input.arrows()
+            x = min(514.0, max(46.0, x + direction.x * dt * 180.0))
+            y = min(316.0, max(132.0, y + direction.y * dt * 180.0))
+        if online and client.udp_ready():
+            client.send(Snapshot(client.peer_id(), frame, x, y), udp: true)
+            frame = frame + 1
+        rx = lerp_state(rx, tx, dt * 16.0)
+        ry = lerp_state(ry, ty, dt * 16.0)
+        if client.ping_ms() >= 0:
+            ping = client.ping_ms()
+        arena(g, title, tint, online and received > 0, received, ping)
+        if received > 0:
+            g.line(x, y, rx, ry, 0x437091B0, 2.0)
+            beacon(g, rx, ry, second, "队友", false)
+        beacon(g, x, y, tint, "我", true)
+        window.present()
+        if test:
+            if not sent_receipt and changes >= 45 and ping >= 0 and online:
+                sent_receipt = client.send(Control.Verified(client.peer_id()))
+                client.poll()
+            if sent_receipt and got_receipt and own_echo:
+                success = true
+                println(f"network ok  {title}  TCP=verified  UDP={received}  changed={changes}  ping={ping}ms")
+                break
+            if started.elapsed_ms() >= 10000:
+                println(f"network timeout  {title}  TCP={online}  UDP={received}  changed={changes}")
+                break
+        if not client.valid() or (host and server.disconnected() > 0):
+            break
+    if test:
+        assert(success)

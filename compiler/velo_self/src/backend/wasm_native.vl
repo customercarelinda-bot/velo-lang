@@ -1,0 +1,584 @@
+include <backend/wasm_native.vlh>
+
+### The hosted and freestanding emitters share byte encoders and Wasm
+### runtime generators. Function indices are passed in after import selection.
+fn wm_put(mut b: Vec[Int], values: Vec[Int]):
+    for i in 0..values.len():
+        b.push(values[i])
+
+fn wm_u(mut b: Vec[Int], value: Int):
+    var x = value
+    while x >= 128:
+        b.push(128 + x % 128)
+        x = x / 128
+    b.push(x)
+
+fn wm_s(mut b: Vec[Int], value: Int):
+    var x = value
+    loop:
+        var digit = x % 128
+        if digit < 0:
+            digit = digit + 128
+        x = (x - digit) / 128
+        if (x == 0 and digit < 64) or (x == -1 and digit >= 64):
+            b.push(digit)
+            return
+        b.push(128 + digit)
+
+fn wm_blob(mut b: Vec[Int], value: Vec[Int]):
+    wm_u(b, value.len())
+    wm_put(b, value)
+
+fn wm_section(mut b: Vec[Int], id: Int, contents: Vec[Int]):
+    b.push(id)
+    wm_blob(b, contents)
+
+fn wm_op(mut b: Vec[Int], op: Int, id: Int):
+    b.push(op)
+    wm_u(b, id)
+
+fn wm_i32(mut b: Vec[Int], value: Int):
+    b.push(0x41)
+    wm_s(b, value)
+
+fn wm_i64(mut b: Vec[Int], value: Int):
+    b.push(0x42)
+    wm_s(b, value)
+
+fn wm_get(mut b: Vec[Int], id: Int):
+    wm_op(b, 0x20, id)
+
+fn wm_set(mut b: Vec[Int], id: Int):
+    wm_op(b, 0x21, id)
+
+fn wm_call(mut b: Vec[Int], id: Int):
+    wm_op(b, 0x10, id)
+
+### WASI preview 1 helpers. Handle short writes, and trap on I/O errors.
+fn wn_write(fd: Int) -> Vec[Int]:
+    var b = [1, 1, 0x7f, 0x03, 0x40]
+    wm_i32(b, 0)
+    wm_get(b, 0)
+    wm_put(b, [0x36, 2, 0])
+    wm_i32(b, 0)
+    wm_get(b, 1)
+    wm_put(b, [0x36, 2, 4])
+    wm_i32(b, 1)
+    wm_i32(b, 0)
+    wm_i32(b, 1)
+    wm_i32(b, 8)
+    wm_call(b, fd)
+    wm_put(b, [0x04, 0x40, 0x00, 0x0b])
+    wm_i32(b, 8)
+    wm_put(b, [0x28, 2, 0, 0x22, 2, 0x45])
+    wm_get(b, 1)
+    wm_put(b, [0x45, 0x45, 0x71, 0x04, 0x40, 0x00, 0x0b])
+    wm_get(b, 0)
+    wm_get(b, 2)
+    b.push(0x6a)
+    wm_set(b, 0)
+    wm_get(b, 1)
+    wm_get(b, 2)
+    wm_put(b, [0x6b, 0x22, 1, 0x0d, 0, 0x0b, 0x0b])
+    return b
+
+fn wn_number(output: Int) -> Vec[Int]:
+
+    # Unsigned division after negation also handles -2^63.
+    var n = [1, 2, 0x7f]
+    wm_i32(n, 64)
+    wm_set(n, 1)
+    wm_get(n, 0)
+    wm_i64(n, 0)
+    wm_put(n, [0x53, 0x22, 2, 0x04, 0x40])
+    wm_i64(n, 0)
+    wm_get(n, 0)
+    wm_put(n, [0x7d, 0x21, 0, 0x0b, 0x03, 0x40])
+    wm_get(n, 1)
+    wm_i32(n, 1)
+    wm_put(n, [0x6b, 0x22, 1])
+    wm_get(n, 0)
+    wm_i64(n, 10)
+    n.push(0x82)
+    wm_i64(n, 48)
+    wm_put(n, [0x7c, 0x3c, 0, 0])
+    wm_get(n, 0)
+    wm_i64(n, 10)
+    wm_put(n, [0x80, 0x22, 0, 0x50, 0x45, 0x0d, 0, 0x0b])
+    wm_get(n, 2)
+    wm_put(n, [0x04, 0x40])
+    wm_get(n, 1)
+    wm_i32(n, 1)
+    wm_put(n, [0x6b, 0x22, 1])
+    wm_i32(n, 45)
+    wm_put(n, [0x3a, 0, 0, 0x0b])
+    wm_get(n, 1)
+    wm_i32(n, 64)
+    wm_get(n, 1)
+    n.push(0x6b)
+    wm_call(n, output)
+    n.push(0x0b)
+    return n
+
+fn wn_char(fd: Int) -> Vec[Int]:
+    # The read cursor and filled count live at 16 and 20.
+    var b = [1, 1, 0x7f]
+    wm_i32(b, 16)
+    wm_put(b, [0x28, 2, 0, 0x22, 0])
+    wm_i32(b, 20)
+    wm_put(b, [0x28, 2, 0, 0x46, 0x04, 0x40])
+    wm_i32(b, 0)
+    wm_i32(b, 256)
+    wm_put(b, [0x36, 2, 0])
+    wm_i32(b, 0)
+    wm_i32(b, 4096)
+    wm_put(b, [0x36, 2, 4])
+    wm_i32(b, 0)
+    wm_i32(b, 0)
+    wm_i32(b, 1)
+    wm_i32(b, 20)
+    wm_call(b, fd)
+    wm_put(b, [0x04, 0x40, 0, 0x0b])
+    wm_i32(b, 0)
+    wm_set(b, 0)
+    wm_i32(b, 20)
+    wm_put(b, [0x28, 2, 0, 0x45, 0x04, 0x40])
+    wm_i32(b, -1)
+    wm_put(b, [0x0f, 0x0b, 0x0b])
+    wm_i32(b, 16)
+    wm_get(b, 0)
+    wm_i32(b, 1)
+    wm_put(b, [0x6a, 0x36, 2, 0])
+    wm_get(b, 0)
+    wm_put(b, [0x2d, 0])
+    wm_u(b, 256)
+    b.push(0x0b)
+    return b
+
+fn wn_read(next_byte: Int) -> Vec[Int]:
+
+    var n = [2, 2, 0x7f, 1, 0x7e, 0x03, 0x40]
+    wm_call(n, next_byte)
+    wm_put(n, [0x22, 0])
+    wm_i32(n, 32)
+    wm_put(n, [0x4d, 0x0d, 0, 0x0b])
+    wm_get(n, 0)
+    wm_i32(n, 45)
+    wm_put(n, [0x46, 0x22, 1])
+    wm_get(n, 0)
+    wm_i32(n, 43)
+    wm_put(n, [0x46, 0x72, 0x04, 0x40])
+    wm_call(n, next_byte)
+    wm_set(n, 0)
+    wm_put(n, [0x0b, 0x03, 0x40])
+    wm_get(n, 0)
+    wm_i32(n, 48)
+    wm_put(n, [0x6b, 0x22, 0])
+    wm_i32(n, 9)
+    wm_put(n, [0x4b, 0x04, 0x40, 0x00, 0x0b])
+    wm_get(n, 2)
+    wm_i64(n, 10)
+    n.push(0x7e)
+    wm_get(n, 0)
+    wm_put(n, [0xad, 0x7c, 0x21, 2])
+    wm_call(n, next_byte)
+    wm_put(n, [0x22, 0])
+    wm_i32(n, 32)
+    wm_put(n, [0x4a, 0x0d, 0, 0x0b])
+    wm_i64(n, 0)
+    wm_get(n, 2)
+    n.push(0x7d)
+    wm_get(n, 2)
+    wm_get(n, 1)
+    wm_put(n, [0x1b, 0x0b])
+    return n
+
+### Vectors use three u32 fields (length, capacity and data pointer). Only
+### data moves during growth. Every slot is an i64 or binary64 payload.
+fn wn_alloc() -> Vec[Int]:
+    var a = [1, 1, 0x7f]
+    wm_put(a, [0x23, 0])
+    wm_get(a, 0)
+    wm_put(a, [0x6a, 0x22, 1, 0x23, 0, 0x49, 0x04, 0x40, 0x00, 0x0b])
+    # Compare the page containing end - 1 against current memory.size.
+    wm_get(a, 1)
+    wm_i32(a, 1)
+    a.push(0x6b)
+    wm_i32(a, 16)
+    wm_put(a, [0x76, 0x41, 1, 0x6a, 0x3f, 0, 0x6b, 0x22, 0])
+    wm_i32(a, 0)
+    wm_put(a, [0x4a, 0x04, 0x40])
+    wm_get(a, 0)
+    wm_put(a, [0x40, 0])
+    wm_i32(a, -1)
+    wm_put(a, [0x46, 0x04, 0x40, 0x00, 0x0b, 0x0b])
+    wm_put(a, [0x23, 0, 0x20, 1, 0x24, 0, 0x0b])
+    return a
+
+fn wn_vec(alloc: Int) -> Vec[Int]:
+
+    var v = [1, 1, 0x7f]
+    wm_get(v, 0)
+    wm_i32(v, 536870909)
+    wm_put(v, [0x4b, 0x04, 0x40, 0, 0x0b])
+    wm_get(v, 0)
+    wm_i32(v, 8)
+    wm_put(v, [0x6c, 0x41, 16, 0x6a])
+    wm_call(v, alloc)
+    wm_set(v, 1)
+    for field in 0..2:
+        wm_get(v, 1)
+        wm_get(v, 0)
+        wm_put(v, [0x36, 2, field * 4])
+    wm_get(v, 1)
+    wm_get(v, 1)
+    wm_put(v, [0x41, 16, 0x6a, 0x36, 2, 8, 0x20, 1, 0x0b])
+    return v
+
+fn wn_push(alloc: Int) -> Vec[Int]:
+
+    var p = [1, 3, 0x7f]
+    wm_get(p, 0)
+    wm_put(p, [0x28, 2, 0, 0x22, 2])
+    wm_get(p, 0)
+    wm_put(p, [0x28, 2, 4, 0x46, 0x04, 0x40])
+    wm_get(p, 2)
+    wm_i32(p, 268435454)
+    wm_put(p, [0x4b, 0x04, 0x40, 0, 0x0b])
+    wm_get(p, 2)
+    wm_put(p, [0x41, 2, 0x6c, 0x41, 1, 0x6a, 0x22, 3, 0x41, 8, 0x6c])
+    wm_call(p, alloc)
+    wm_put(p, [0x22, 4])
+    wm_get(p, 0)
+    wm_put(p, [0x28, 2, 8])
+    wm_get(p, 2)
+    wm_put(p, [0x41, 8, 0x6c, 0xfc, 10, 0, 0])
+    wm_get(p, 0)
+    wm_get(p, 4)
+    wm_put(p, [0x36, 2, 8])
+    wm_get(p, 0)
+    wm_get(p, 3)
+    wm_put(p, [0x36, 2, 4, 0x0b])
+    wm_get(p, 0)
+    wm_put(p, [0x28, 2, 8])
+    wm_get(p, 2)
+    wm_put(p, [0x41, 8, 0x6c, 0x6a])
+    wm_get(p, 1)
+    wm_put(p, [0x37, 3, 0])
+    wm_get(p, 0)
+    wm_get(p, 2)
+    wm_put(p, [0x41, 1, 0x6a, 0x36, 2, 0, 0x0b])
+    return p
+
+fn wn_at() -> Vec[Int]:
+
+    var at = [0]
+    wm_get(at, 1)
+    wm_get(at, 0)
+    wm_put(at, [0x28, 2, 0, 0xad, 0x5a, 0x04, 0x40, 0x00, 0x0b])
+    wm_get(at, 0)
+    wm_put(at, [0x28, 2, 8])
+    wm_get(at, 1)
+    wm_put(at, [0xa7, 0x41, 8, 0x6c, 0x6a, 0x0b])
+    return at
+
+### Print an unpacked byte vector in chunks, followed by a newline.
+fn wn_text(output: Int) -> Vec[Int]:
+    var b = [1, 2, 0x7f]
+    wm_get(b, 0)
+    wm_put(b, [0x28, 2, 0, 0x21, 1])
+    wm_get(b, 0)
+    wm_put(b, [0x28, 2, 8, 0x21, 0])
+    wm_put(b, [0x02, 0x40, 0x03, 0x40])
+    wm_get(b, 1)
+    wm_put(b, [0x45, 0x0d, 1])
+    wm_i32(b, 4352)
+    wm_get(b, 2)
+    b.push(0x6a)
+    wm_get(b, 0)
+    wm_put(b, [0x2d, 0, 0, 0x3a, 0, 0])
+    wm_put(b, [0x20, 0, 0x41, 8, 0x6a, 0x21, 0])
+    wm_put(b, [0x20, 1, 0x41, 1, 0x6b, 0x21, 1])
+    wm_put(b, [0x20, 2, 0x41, 1, 0x6a, 0x22, 2])
+    wm_i32(b, 2048)
+    wm_put(b, [0x46, 0x04, 0x40])
+    wm_i32(b, 4352)
+    wm_get(b, 2)
+    wm_call(b, output)
+    wm_put(b, [0x41, 0, 0x21, 2, 0x0b, 0x0c, 0, 0x0b, 0x0b])
+    wm_i32(b, 4352)
+    wm_get(b, 2)
+    wm_put(b, [0x6a, 0x41, 10, 0x3a, 0, 0])
+    wm_i32(b, 4352)
+    wm_get(b, 2)
+    wm_put(b, [0x41, 1, 0x6a])
+    wm_call(b, output)
+    b.push(0x0b)
+    return b
+
+### target is a runtime index 0..12 or a program symbol 13 and above.
+### base is the first defined function after WASI imports.
+fn wn_invoke(mut b: Vec[Int], base: Int, target: Int, args: Vec[Int]) -> Bool:
+    if target >= 13:
+        for i in 0..args.len():
+            wm_get(b, args[i])
+        wm_call(b, target - 13 + 8 + 3 * (base - 1))
+        return true
+    if target == 0:
+        wm_i32(b, 0)
+        wm_call(b, base + 3)
+        b.push(0xad)
+        return true
+    if target == 11:
+        wm_call(b, base + 8)
+        return true
+    if target < 1 or target > 6:
+        return false
+    wm_get(b, args[0])
+    if target != 5:
+        b.push(0xa7)
+    if target == 1:
+        wm_get(b, args[1])
+        wm_call(b, base + 4)
+    elif target == 2:
+        wm_put(b, [0x28, 2, 0, 0xad])
+        return true
+    elif target == 3 or target == 4:
+        wm_get(b, args[1])
+        wm_call(b, base + 5)
+        if target == 3:
+            wm_put(b, [0x29, 3, 0])
+            return true
+        wm_get(b, args[2])
+        wm_put(b, [0x37, 3, 0])
+    elif target == 5:
+        wm_call(b, base + 1)
+        wm_i32(b, 96)
+        wm_i32(b, 10)
+        wm_put(b, [0x3a, 0, 0])
+        wm_i32(b, 96)
+        wm_i32(b, 1)
+        wm_call(b, base)
+    else:
+        wm_call(b, base + 6)
+    wm_i64(b, 0)
+    return true
+
+### Reconstruct leaders after patching branch immediates. A br_table
+### dispatches the next block. Adjacent nonterminating blocks fall through.
+fn wn_function(f: XFunction, base: Int) -> Vec[Int]:
+    var target = n_vec()
+    var leader = n_vec()
+    let n = x_here(f)
+    for i in 0..n:
+        target.push(f.imm_x[i])
+        leader.push(0)
+    leader.push(0)
+    var k = 0
+    while k < f.fix_x.len():
+        target[f.fix_x[k]] = f.fix_x[k + 1]
+        k = k + 2
+    leader[0] = 1
+    for i in 0..n:
+        let op = f.ops_x[i]
+        if op == 6 or op == 7:
+            if target[i] < 0 or target[i] >= n:
+                return n_vec()
+            leader[target[i]] = 1
+        if op == 6 or op == 7 or op == 8:
+            leader[i + 1] = 1
+    let ids = n_vec()
+    var count = 0
+    for i in 0..n:
+        if leader[i] == 1:
+            count = count + 1
+        ids.push(count - 1)
+    # Slot locations are persistent. SSA temporaries use the allocator's
+    # nonoverlapping intervals as a second bank of i64 locals.
+    let loc = x_allocate(f, 0)
+    var pc = f.slots_x
+    for i in 0..loc.len():
+        if f.slots_x + loc[i] >= pc:
+            pc = f.slots_x + loc[i] + 1
+    var b = [2]
+    wm_u(b, pc - f.params_x)
+    wm_put(b, [0x7e, 1, 0x7f, 0x03, 0x40])
+    for i in 0..count:
+        wm_put(b, [0x02, 0x40])
+    wm_get(b, pc)
+    wm_op(b, 0x0e, count)
+    for i in 0..count:
+        wm_u(b, i)
+    wm_u(b, count)
+    let compare = [0x51, 0x52, 0x53, 0x57, 0x55, 0x59]
+    let arithmetic = [0x7c, 0x7d, 0x7e, 0x7f, 0x81]
+    var args = n_vec()
+    for i in 0..n:
+        if leader[i] == 1:
+            b.push(0x0b)
+        let op = f.ops_x[i]
+        let val = target[i]
+        var lhs = -1
+        var rhs = -1
+        if f.lhs_x[i] >= 0:
+            lhs = f.slots_x + loc[f.lhs_x[i]]
+        if f.rhs_x[i] >= 0:
+            rhs = f.slots_x + loc[f.rhs_x[i]]
+        if op == 1:
+            wm_i64(b, val)
+        elif op == 2:
+            wm_get(b, val)
+        elif op == 3:
+            wm_get(b, lhs)
+            wm_set(b, val)
+            continue
+        elif op == 4:
+            if not wn_invoke(b, base, val, args):
+                return n_vec()
+            args = n_vec()
+        elif op == 5:
+            if val != args.len():
+                return n_vec()
+            args.push(lhs)
+            continue
+        elif op == 6 or op == 7:
+            wm_i32(b, ids[val])
+            if op == 7:
+                wm_i32(b, ids[i] + 1)
+                wm_get(b, lhs)
+                wm_put(b, [0x50, 0x1b])
+            wm_set(b, pc)
+            wm_op(b, 0x0c, count - ids[i] - 1)
+            continue
+        elif op == 8:
+            wm_get(b, lhs)
+            b.push(0x0f)
+            continue
+        elif op == 9:
+            wm_get(b, lhs)
+            wm_put(b, [0xa7, 0x28, 2, 0, 0x04, 0x40])
+            wm_get(b, lhs)
+            b.push(0xa7)
+            wm_get(b, lhs)
+            wm_put(b, [0xa7, 0x28, 2, 0, 0x41, 1, 0x6b, 0x36, 2, 0, 0x0b])
+            continue
+        elif op == 10:
+            wm_get(b, lhs)
+            wm_put(b, [0x50, 0x04, 0x40, 0x00, 0x0b])
+            continue
+        elif op >= 36 and op <= 40:
+            wm_get(b, lhs)
+            wm_get(b, rhs)
+            b.push(arithmetic[op - 36])
+        elif op >= 42 and op <= 47:
+            wm_get(b, lhs)
+            wm_get(b, rhs)
+            b.push(compare[op - 42])
+            b.push(0xad)
+        else:
+            return n_vec()
+        if loc[i] < 0:
+            b.push(0x1a)
+        else:
+            wm_set(b, f.slots_x + loc[i])
+    wm_put(b, [0x0b, 0x00, 0x0b])
+    return b
+
+fn wn_add(mut types: Vec[Int], mut code: Vec[Int], params: Vec[Int], result: Int, body: Vec[Int]):
+    types.push(0x60)
+    wm_blob(types, params)
+    if result == 0:
+        types.push(0)
+    else:
+        types.push(1)
+        types.push(result)
+    wm_blob(code, body)
+
+fn wn_emit(functions: Vec[XFunction], main_symbol: Int, aliases: Vec[Vec[Int]]) -> Vec[Int]:
+    if main_symbol < 13 or main_symbol >= functions.len() + 13:
+        return n_vec()
+    if functions[main_symbol - 13].params_x != 0:
+        return n_vec()
+    var base = 1
+    for i in 0..functions.len():
+        let f = functions[i]
+        for j in 0..f.ops_x.len():
+            if f.ops_x[j] == 4:
+                let target = f.imm_x[j]
+                if target == 11:
+                    base = 2
+                elif target >= 7 and target <= 12:
+                    print("wasm: unsupported platform call")
+                    return n_vec()
+                elif target < 0 or target >= functions.len() + 13:
+                    print("wasm: invalid static call")
+                    return n_vec()
+    let first = 8 + 3 * (base - 1)
+    let total = first + functions.len() + 1
+    var types = n_vec()
+    var code = n_vec()
+    var imports = [base]
+    var decl = n_vec()
+    wm_u(types, total)
+    wm_u(decl, total - base)
+    wm_u(code, total - base)
+    for i in 0..base:
+        wm_put(types, [0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f])
+        wm_blob(imports, nt_bytes("wasi_snapshot_preview1"))
+        if i == 0:
+            wm_blob(imports, nt_bytes("fd_write"))
+        else:
+            wm_blob(imports, nt_bytes("fd_read"))
+        wm_op(imports, 0, i)
+    for i in base..total:
+        wm_u(decl, i)
+    wn_add(types, code, [0x7f, 0x7f], 0, wn_write(0))
+    wn_add(types, code, [0x7e], 0, wn_number(base))
+    wn_add(types, code, [0x7f], 0x7f, wn_alloc())
+    wn_add(types, code, [0x7f], 0x7f, wn_vec(base + 2))
+    wn_add(types, code, [0x7f, 0x7e], 0, wn_push(base + 2))
+    wn_add(types, code, [0x7f, 0x7e], 0x7f, wn_at())
+    wn_add(types, code, [0x7f], 0, wn_text(base))
+    if base == 2:
+        wn_add(types, code, n_vec(), 0x7f, wn_char(1))
+        wn_add(types, code, n_vec(), 0x7e, wn_read(base + 7))
+    for i in 0..functions.len():
+        let f = functions[i]
+        let params = n_vec()
+        for j in 0..f.params_x:
+            params.push(0x7e)
+        let body = wn_function(f, base)
+        if body.len() == 0:
+            print("wasm: invalid function body")
+            return n_vec()
+        wn_add(types, code, params, 0x7e, body)
+    var start = [0]
+    wm_call(start, first + main_symbol - 13)
+    wm_put(start, [0x1a, 0x0b])
+    wn_add(types, code, n_vec(), 0, start)
+    var globals = [1, 0x7f, 1]
+    wm_i32(globals, 8192)
+    globals.push(0x0b)
+    var count = 2
+    for i in 0..aliases.len():
+        if aliases[i].len() > 0:
+            count = count + 1
+    var exports = n_vec()
+    wm_u(exports, count)
+    wm_blob(exports, nt_bytes("memory"))
+    wm_op(exports, 2, 0)
+    wm_blob(exports, nt_bytes("_start"))
+    wm_op(exports, 0, total - 1)
+    for i in 0..aliases.len():
+        if aliases[i].len() > 0:
+            wm_blob(exports, aliases[i])
+            wm_op(exports, 0, first + i)
+    var b = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
+    wm_section(b, 1, types)
+    wm_section(b, 2, imports)
+    wm_section(b, 3, decl)
+    wm_section(b, 5, [1, 0, 1])
+    wm_section(b, 6, globals)
+    wm_section(b, 7, exports)
+    wm_section(b, 10, code)
+    return b

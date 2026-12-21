@@ -1,0 +1,11 @@
+@inline(never)
+fn prefix(mut xs: Vec[Int], n: Int):
+    var s = 0
+    for i in 0..n:
+        s = s + xs[i]
+        xs[i] = s
+
+n = input_int()
+var xs = [input_int()] * n
+prefix(xs, n)
+println(sum(xs))

@@ -1,0 +1,5 @@
+@export("velo_input")
+fn entry(v: UInt) -> UInt:
+    return v
+fn main():
+    print(236)

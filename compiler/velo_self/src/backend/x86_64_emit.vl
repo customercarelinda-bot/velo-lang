@@ -1,0 +1,181 @@
+include <backend/x86_64_emit.vlh>
+
+class XObject:
+    pub machine_x: Vec[Int]
+    pub entries_x: Vec[Int]
+    pub calls_x: Vec[Int]
+
+fn x_object() -> XObject:
+    var text = n_vec()
+    var offsets = n_vec()
+    pe_runtime(text, offsets)
+    return XObject(text, offsets, n_vec())
+
+fn x_bytes(mut code: Vec[Int], bytes_x: Vec[Int]):
+    for i in 0..bytes_x.len():
+        code.push(bytes_x[i])
+
+fn x_le(mut code: Vec[Int], value: Int, width: Int):
+    var n = value
+    for i in 0..width:
+        let part = (n % 256 + 256) % 256
+        code.push(part)
+        n = (n - part) / 256
+
+fn x_rel(mut code: Vec[Int], pos: Int, target: Int):
+    let d = target - pos - 4
+    var n = d + 4294967296
+    for i in 0..4:
+        code[pos+i] = n % 256
+        n = n / 256
+
+fn x_load(mut code: Vec[Int], dst: Int, loc: Int, homes: Int):
+    if loc == 0:
+        x_bytes(code, [72, 139, 195 + dst*8])
+    elif loc < 5:
+        x_bytes(code, [73, 139, 195 + loc + dst*8])
+    else:
+        x_bytes(code, [72, 139, 133 + dst*8])
+        x_le(code, -48 - (homes+loc-5)*8, 4)
+
+fn x_save(mut code: Vec[Int], loc: Int, homes: Int):
+    if loc == 0:
+        x_bytes(code, [72, 137, 195])
+    elif loc < 5:
+        x_bytes(code, [73, 137, 195 + loc])
+    else:
+        x_bytes(code, [72, 137, 133])
+        x_le(code, -48 - (homes+loc-5)*8, 4)
+
+# The PE runtime begins with its checked-failure exit (101).
+fn x_trap(mut code: Vec[Int], offset: Int, cc: Int):
+    x_bytes(code, [15, cc])
+    let at = code.len()
+    x_le(code, 0, 4)
+    x_rel(code, at, -offset)
+
+fn x_binary(mut code: Vec[Int], op: Int, offset: Int):
+    if op == 36:
+        x_bytes(code, [72, 1, 200])
+    elif op == 37:
+        x_bytes(code, [72, 41, 200])
+    elif op == 38:
+        x_bytes(code, [72, 15, 175, 193])
+    elif op == 39 or op == 40:
+        # idiv raises a hardware exception both on zero and MIN / -1.
+        x_bytes(code, [72, 133, 201])
+        x_trap(code, offset, 132)
+        x_bytes(code, [72, 131, 249, 255, 117, 12, 72, 137, 194, 72, 247, 218])
+        x_trap(code, offset, 128)
+        x_bytes(code, [72, 153, 72, 247, 249])
+        if op == 40:
+            x_bytes(code, [72, 137, 208])
+    else:
+        let cc = [148, 149, 156, 158, 159, 157]
+        x_bytes(code, [72, 57, 200, 15, cc[op-42], 192, 72, 15, 182, 192])
+    if op >= 36 and op <= 38:
+        x_trap(code, offset, 128)
+
+fn x_frame(mut code: Vec[Int], params: Int, frame: Int):
+    x_bytes(code, [85, 72, 137, 229, 83, 65, 84, 65, 85, 65, 86, 65, 87])
+    var size = frame
+    while size > 4096:
+        x_bytes(code, [72, 129, 236, 0, 16, 0, 0, 72, 133, 4, 36])
+        size = size - 4096
+    x_bytes(code, [72, 129, 236])
+    x_le(code, size, 4)
+    for i in 0..params:
+        x_bytes(code, [72, 139, 133])
+        x_le(code, 16 + i*8, 4)
+        x_save(code, 5+i, 0)
+
+fn x_emit(obj: XObject, f: XFunction):
+    let loc = x_allocate(f, 5)
+    var spills = 0
+    var args = 0
+    var imm = n_vec()
+    for i in 0..loc.len():
+        if loc[i] >= 5 + spills:
+            spills = loc[i] - 4
+        if f.ops_x[i] == 5 and args <= f.imm_x[i]:
+            args = f.imm_x[i] + 1
+        imm.push(f.imm_x[i])
+    var p = 0
+    while p < f.fix_x.len():
+        imm[f.fix_x[p]] = f.fix_x[p+1]
+        p = p + 2
+    let homes = f.slots_x
+    let frame = (homes + spills + args) / 2 * 16 + 8
+    var code = n_vec()
+    let offset = obj.machine_x.len()
+    obj.entries_x.push(offset)
+    x_frame(code, f.params_x, frame)
+    let labels = n_vec()
+    let branches = n_vec()
+    for i in 0..loc.len():
+        labels.push(code.len())
+        let op = f.ops_x[i]
+        let val = imm[i]
+        if loc[i] < 0 and (op == 1 or op == 2 or op >= 42):
+            continue
+        if f.lhs_x[i] >= 0:
+            x_load(code, 0, loc[f.lhs_x[i]], homes)
+        if f.rhs_x[i] >= 0:
+            x_load(code, 1, loc[f.rhs_x[i]], homes)
+        if op == 1:
+            x_bytes(code, [72, 184])
+            x_le(code, val, 8)
+        elif op == 2:
+            x_load(code, 0, 5+val, 0)
+        elif op == 3:
+            x_save(code, 5+val, 0)
+        elif op == 4:
+            code.push(232)
+            obj.calls_x.push(offset + code.len())
+            obj.calls_x.push(val)
+            x_le(code, 0, 4)
+        elif op == 5:
+            x_bytes(code, [72, 137, 132, 36])
+            x_le(code, val*8, 4)
+        elif op == 6 or op == 7:
+            if op == 7:
+                x_bytes(code, [72, 133, 192, 15, 132])
+            else:
+                code.push(233)
+            branches.push(code.len())
+            branches.push(val)
+            x_le(code, 0, 4)
+        elif op == 8:
+            x_bytes(code, [72, 141, 101, 216, 65, 95, 65, 94, 65, 93, 65, 92, 91, 93, 195])
+        elif op == 9:
+            # Discarding Vec.pop is a no-op on an empty vector.
+            x_bytes(code, [72, 131, 120, 8, 0, 116, 4, 72, 255, 72, 8])
+        elif op == 10:
+            # Guard: false follows the same checked-failure path as bounds checks.
+            x_bytes(code, [72, 133, 192])
+            x_trap(code, offset, 132)
+        else:
+            x_binary(code, op, offset)
+        if loc[i] >= 0:
+            x_save(code, loc[i], homes)
+    labels.push(code.len())
+    p = 0
+    while p < branches.len():
+        x_rel(code, branches[p], labels[branches[p+1]])
+        p = p + 2
+    for i in 0..code.len():
+        obj.machine_x.push(code[i])
+
+fn x_finish(obj: XObject, main_symbol: Int) -> Vec[Int]:
+    return x_output(obj, main_symbol, false)
+
+fn x_output(obj: XObject, main_symbol: Int, relocatable: Bool) -> Vec[Int]:
+    var text = n_vec()
+    x_bytes(text, obj.machine_x)
+    var i = 0
+    while i < obj.calls_x.len():
+        x_rel(text, obj.calls_x[i], obj.entries_x[obj.calls_x[i+1]])
+        i = i + 2
+    if relocatable:
+        return pe_object(text, obj.entries_x[main_symbol])
+    return pe_image(text, obj.entries_x[main_symbol])

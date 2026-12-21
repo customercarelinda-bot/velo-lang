@@ -1,0 +1,2 @@
+struct SourceSpan
+fn source_span(text: String, start: Int, end: Int) -> SourceSpan

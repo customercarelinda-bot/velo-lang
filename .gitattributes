@@ -1,0 +1,16 @@
+# Use stable source bytes for the test corpus and benchmark fixtures.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.ttf binary
+*.wav binary
+*.wasm binary
+*.zip binary
+# The precompiled stdlib stores byte offsets. VPAK assets are checked byte for
+# byte against the source tree, including CSV line endings.
+stdlib/**/*.vl -text
+examples/games/velo_defender_5/assets/**/*.csv -text

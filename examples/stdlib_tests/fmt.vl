@@ -1,0 +1,21 @@
+import std.fmt as fmt
+from std.test import assert, assert_eq
+
+fn main():
+    let n = 42
+    assert_eq(fmt.format(ref n), "42")
+    assert_eq(fmt.fixed(1.5, 3), "1.500")
+    assert_eq(fmt.hex(255), "ff")
+    assert_eq(fmt.pad_left("快", 3), "  快")
+    assert_eq(fmt.pad_right(9, 2), "9 ")
+    match fmt.format_args("{{{} + {} = {}}}", [19, 23, 42]):
+        case Ok(line):
+            assert_eq(line, "{19 + 23 = 42}")
+        case Err(_):
+            assert(false)
+    match fmt.template("{} {}", ["one"]):
+        case Err(message):
+            assert(message != "")
+        case Ok(_):
+            assert(false)
+    print("std.fmt ok")

@@ -1,0 +1,40 @@
+### 用 velo check --sema 查看具体函数实例、容器类型和局部对象的逃逸标记。
+const ANSWER: i64 = 6 * 7
+
+struct Sample[T]:
+    value: T
+
+trait Describe:
+    fn describe(ref self) -> str
+
+impl[T] Describe for Sample[T] where T: Display:
+    fn describe(ref self) -> str:
+        return f"Velo {self.value}"
+
+fn label[T](item: T) -> str where T: Describe:
+    return item.describe()
+
+fn identity[T](value: T) -> T:
+    return value
+
+enum Reading[T]:
+    Ready(T)
+    Pending
+
+fn read(result: Reading[i64]) -> i64:
+    match result:
+        case Reading.Ready(n) if n > 0:
+            return n
+        case Reading.Ready(_):
+            return 0
+        case Reading.Pending:
+            return 0
+
+fn main():
+    let arr = Vec.new()
+    arr.push(ANSWER)
+    let scores = Map.new()
+    scores.insert("velo", 1.5)
+    let answer = read(Reading.Ready(arr[0]))
+    let sample = Sample(identity(answer))
+    print(identity(label(sample)))

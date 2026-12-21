@@ -1,0 +1,37 @@
+# Run from the project root. Only generated, runtime-ready files go in assets.
+from std.img import Image
+from std.test import assert
+
+fn main():
+    let src = Image.open("tools/units.png")
+    let atlas = Image.new(640, 320)
+    let x0 = [18, 463, 893, 1338, 0, 434, 875, 1288]
+    let widths = [408, 400, 420, 436, 393, 440, 413, 486]
+    for id in 0..8:
+        let row = id / 4
+        let piece = src.copy().crop(x0[id], 444 * row, widths[id], 443)
+        # Isolate the foreground from the translucent matte before downsampling.
+        for y in 0..443:
+            for x in 0..widths[id]:
+                let c = piece.get_pixel(x, y)
+                let alpha = c % 256
+                if alpha < 209:
+                    piece.set_pixel(x, y, 0)
+                elif alpha < 237:
+                    piece.set_pixel(x, y, c - alpha + (alpha - 209) * 9)
+                else:
+                    piece.set_pixel(x, y, c - alpha + 255)
+        piece.resize(160, 160)
+        atlas.paste(piece, id % 4 * 160, row * 160)
+        if id == 3:
+            let icon = Image.new(256, 256)
+            icon.draw_circle(128, 128, 126, 0xF8C770FF).draw_circle(128, 128, 119, 0x112039FF)
+            icon.paste(piece.copy().resize(218, 218), 19, 19)
+            icon.save_ico("app.ico", [16, 32, 48, 64, 128, 256])
+            icon.resize(128, 128).save("assets/crest.png")
+    atlas.save("assets/units.png")
+    let lands = Image.open("tools/lands.png").split_grid(1, 2)
+    lands[0].save("assets/caldera.png")
+    lands[1].save("assets/glacier.png")
+    assert(Image.open("assets/units.png").width() == 640)
+    print("Atlas, maps and icon built")

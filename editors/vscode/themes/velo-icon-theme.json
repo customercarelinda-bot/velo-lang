@@ -1,0 +1,18 @@
+{
+  "iconDefinitions": {
+    "velo-header": {
+      "iconPath": "../icons/velo-header.svg"
+    },
+    "velo": {
+      "iconPath": "../icons/velo-icon.svg"
+    }
+  },
+  "fileExtensions": {
+    "vl": "velo",
+    "vlh": "velo-header"
+  },
+  "languageIds": {
+    "velo": "velo"
+  },
+  "showLanguageModeIcons": true
+}

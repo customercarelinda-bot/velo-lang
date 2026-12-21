@@ -1,0 +1,239 @@
+@extern("velo_std_map_keys")
+fn map_keys[K, V](items: Map[K, V]) -> Vec[K] where K: Eq + Hash
+
+impl[K, V] Map[K, V] where K: Eq + Hash:
+    pub fn keys(ref self) -> Vec[K]:
+        return map_keys(self)
+
+    pub fn values(ref self) -> Vec[V]:
+        let values: Vec[V] = Vec.new()
+        for key in self.keys():
+            match self.get(key):
+                case Some(value):
+                    values.push(value)
+                case none:
+                    continue
+        return values
+
+    pub fn contains(ref self, key: K) -> Bool:
+        match self.get(key):
+            case Some(_):
+                return true
+            case none:
+                return false
+
+    pub fn remove(ref var self, key: K) -> Option[V]:
+        return map_remove(self, key)
+
+@extern("velo_std_map_remove")
+fn map_remove[K, V](table: Map[K, V], key: K) -> Option[V] where K: Eq + Hash
+
+pub struct Indexed[T]:
+    pub index: Int
+    pub value: T
+
+@extern("velo_std_reverse")
+fn reverse_items[T](items: Vec[T])
+
+@extern("velo_std_sort")
+fn sort_items[T](items: Vec[T])
+
+@extern("velo_std_less")
+fn less[T](a: T, b: T) -> Bool
+
+impl[T] Vec[T]:
+    pub fn map[U](ref self, transform: fn(T) -> U) -> Vec[U]:
+        let out: Vec[U] = Vec.new()
+        for item in self:
+            out.push(transform(item))
+        return out
+
+    pub fn filter(ref self, predicate: fn(T) -> Bool) -> Vec[T]:
+        let out: Vec[T] = Vec.new()
+        for item in self:
+            if predicate(item):
+                out.push(item)
+        return out
+
+    pub fn enumerate(ref self) -> Vec[Indexed[T]]:
+        let out: Vec[Indexed[T]] = Vec.new()
+        var index = 0
+        for item in self:
+            out.push(Indexed(index, item))
+            index = index + 1
+        return out
+
+    pub fn contains(ref self, value: T) -> Bool where T: Eq:
+        for item in self:
+            if value == item:
+                return true
+        return false
+
+    pub fn reverse(ref var self):
+        reverse_items(self)
+
+    pub fn sort(ref var self):
+        sort_items(self)
+
+    ### Stable bottom-up merge sort. Equal keys keep their original order.
+    pub fn sort_by(ref var self, before: fn(T, T) -> Bool):
+        let n = self.len()
+        if n < 2:
+            return
+        var source = self
+        var width = 1
+        while width < n:
+            let output: Vec[T] = Vec.new()
+            var start = 0
+            while start < n:
+                var mid = start + width
+                var end = mid + width
+                if mid > n:
+                    mid = n
+                if end > n:
+                    end = n
+                var i = start
+                var j = mid
+                while i < mid or j < end:
+                    if i == mid or (j < end and before(source[j], source[i])):
+                        output.push(source[j])
+                        j = j + 1
+                    else:
+                        output.push(source[i])
+                        i = i + 1
+                start = end
+            source = output
+            width = width * 2
+        var pos = 0
+        while pos < n:
+            self[pos] = source[pos]
+            pos = pos + 1
+
+pub class Set[T] where T: Eq + Hash:
+    table: Map[T, Bool]
+
+impl[T] Set[T] where T: Eq + Hash:
+    pub fn new() -> Self:
+        let table: Map[T, Bool] = Map.new()
+        return Set(table)
+
+    pub fn len(ref self) -> Int:
+        return self.table.len()
+
+    pub fn contains(ref self, value: T) -> Bool:
+        return self.table.contains(value)
+
+    pub fn insert(ref var self, value: T) -> Bool:
+        if self.contains(value):
+            return false
+        self.table.insert(value, true)
+        return true
+
+    pub fn add(ref var self, value: T) -> Bool:
+        return self.insert(value)
+
+    pub fn remove(ref var self, value: T) -> Bool:
+        match self.table.remove(value):
+            case Some(_):
+                return true
+            case none:
+                return false
+
+    pub fn to_vec(ref self) -> Vec[T]:
+        return self.table.keys()
+
+@extern("velo_std_deque_new")
+fn deque_new[T]() -> Deque[T]
+
+@extern("velo_std_deque_len")
+fn deque_len[T](q: Deque[T]) -> Int
+
+@extern("velo_std_deque_push")
+fn deque_push[T](q: Deque[T], value: T, front: Bool)
+
+@extern("velo_std_deque_pop")
+fn deque_pop[T](q: Deque[T], front: Bool) -> Option[T]
+
+@extern("velo_std_deque_items")
+fn deque_items[T](q: Deque[T]) -> Vec[T]
+
+impl[T] Deque[T]:
+    pub fn new() -> Self:
+        return deque_new[T]()
+
+    pub fn len(ref self) -> Int:
+        return deque_len(self)
+
+    pub fn push_front(ref var self, value: T):
+        deque_push(self, value, true)
+
+    pub fn push_back(ref var self, value: T):
+        deque_push(self, value, false)
+
+    pub fn pop_front(ref var self) -> Option[T]:
+        return deque_pop(self, true)
+
+    pub fn pop_back(ref var self) -> Option[T]:
+        return deque_pop(self, false)
+
+    pub fn to_vec(ref self) -> Vec[T]:
+        ### The runtime snapshot borrows shared handles. Copy value records
+        ### at the Velo type boundary before exposing mutable vector elements.
+        let out: Vec[T] = Vec.new()
+        for item in deque_items(self):
+            out.push(item)
+        return out
+
+### The root always precedes both children according to the comparator.
+pub class PriorityQueue[T]:
+    data: Vec[T]
+    before: fn(T, T) -> Bool
+
+impl[T] PriorityQueue[T]:
+    pub fn with_order(before: fn(T, T) -> Bool) -> Self:
+        let data: Vec[T] = Vec.new()
+        return PriorityQueue(data, before)
+
+    pub fn new() -> Self:
+        return PriorityQueue.with_order(lambda (x: T, y: T) => less(x, y))
+
+    pub fn max_heap() -> Self:
+        return PriorityQueue.with_order(lambda (x: T, y: T) => less(y, x))
+
+    pub fn len(ref self) -> Int:
+        return self.data.len()
+
+    pub fn peek(ref self) -> Option[T]:
+        if self.data.len() == 0:
+            return none
+        return Some(self.data[0])
+
+    pub fn push(ref var self, value: T):
+        let before = self.before
+        var i = self.data.len()
+        self.data.push(value)
+        while i > 0:
+            let parent = (i - 1) / 2
+            if not before(value, self.data[parent]):
+                break
+            self.data[i] = self.data[parent]
+            i = parent
+        self.data[i] = value
+
+    pub fn pop(ref var self) -> Option[T]:
+        let head = self.peek()
+        let before = self.before
+        let last = self.data.pop()?
+        let size = self.data.len()
+        if size > 0:
+            var i = 0
+            while 2 * i + 1 < size:
+                var child = 2 * i + 1
+                if child + 1 < size and before(self.data[child + 1], self.data[child]):
+                    child = child + 1
+                if not before(self.data[child], last):
+                    break
+                self.data[i] = self.data[child]
+                i = child
+            self.data[i] = last
+        return head

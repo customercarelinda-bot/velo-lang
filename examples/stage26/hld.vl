@@ -1,0 +1,108 @@
+# Heavy-light decomposition with lazy range addition and range sums.
+# Vertices are zero-based. Each subtree occupies [tin[u], tin[u] + size[u]).
+fn filled(n: Int, value: Int) -> Vec[Int]:
+    var data = Vec[Int].new()
+    for i in 0..n:
+        data.push(value)
+    return data
+
+fn decompose(u: Int, chain: Int, pos: Int, first: Vec[Int], sibling: Vec[Int], heavy: Vec[Int], mut head: Vec[Int], mut tin: Vec[Int]) -> Int:
+    head[u] = chain
+    tin[u] = pos
+    var cursor = pos + 1
+    if heavy[u] >= 0:
+        cursor = decompose(heavy[u], chain, cursor, first, sibling, heavy, head, tin)
+    var v = first[u]
+    while v >= 0:
+        if v != heavy[u]:
+            cursor = decompose(v, v, cursor, first, sibling, heavy, head, tin)
+        v = sibling[v]
+    return cursor
+
+# Add delta to [l, r) and return the sum there. A zero delta is a query.
+# Tags cover every element of their node. A partial query accounts for the
+# tag over its intersection, so no pending updates need to be pushed down.
+fn interval(mut sums: Vec[Int], mut lazy: Vec[Int], node: Int, lo: Int, hi: Int, l: Int, r: Int, delta: Int) -> Int:
+    if l == lo and r == hi:
+        lazy[node] = lazy[node] + delta
+        sums[node] = sums[node] + delta * (r - l)
+        return sums[node]
+    sums[node] = sums[node] + delta * (r - l)
+    let mid = (lo + hi) / 2
+    var ans = lazy[node] * (r - l)
+    if r <= mid:
+        ans = ans + interval(sums, lazy, node * 2, lo, mid, l, r, delta)
+    elif l >= mid:
+        ans = ans + interval(sums, lazy, node * 2 + 1, mid, hi, l, r, delta)
+    else:
+        ans = ans + interval(sums, lazy, node * 2, lo, mid, l, mid, delta)
+        ans = ans + interval(sums, lazy, node * 2 + 1, mid, hi, mid, r, delta)
+    return ans
+
+fn path(mut sums: Vec[Int], mut lazy: Vec[Int], parent: Vec[Int], depth: Vec[Int], head: Vec[Int], tin: Vec[Int], a: Int, b: Int, delta: Int) -> Int:
+    var u = a
+    var v = b
+    var ans = 0
+    let n = parent.len()
+    while head[u] != head[v]:
+        if depth[head[u]] < depth[head[v]]:
+            let tmp = u
+            u = v
+            v = tmp
+        ans = ans + interval(sums, lazy, 1, 0, n, tin[head[u]], tin[u] + 1, delta)
+        u = parent[head[u]]
+    if depth[u] < depth[v]:
+        return ans + interval(sums, lazy, 1, 0, n, tin[u], tin[v] + 1, delta)
+    return ans + interval(sums, lazy, 1, 0, n, tin[v], tin[u] + 1, delta)
+
+fn main():
+    let n = 1024
+    var parent = filled(n, 0)
+    var depth = filled(n, 0)
+    var first = filled(n, -1)
+    var sibling = filled(n, -1)
+    var size = filled(n, 1)
+    var heavy = filled(n, -1)
+    var head = filled(n, 0)
+    var tin = filled(n, 0)
+    var seed = 17
+    var u = 1
+    while u < n:
+        seed = seed * 48271 % 2147483647
+        let p = seed % u
+        parent[u] = p
+        depth[u] = depth[p] + 1
+        sibling[u] = first[p]
+        first[p] = u
+        u = u + 1
+
+    # Every parent has a smaller index. Reverse order visits children first.
+    while u > 1:
+        u = u - 1
+        let p = parent[u]
+        size[p] = size[p] + size[u]
+        if heavy[p] < 0:
+            heavy[p] = u
+        elif size[u] > size[heavy[p]]:
+            heavy[p] = u
+    decompose(0, 0, 0, first, sibling, heavy, head, tin)
+
+    var sums = filled(4 * n, 0)
+    var lazy = filled(4 * n, 0)
+    var checksum = 0
+    for step in 0..4096:
+        seed = seed * 48271 % 2147483647
+        let a = seed % n
+        seed = seed * 48271 % 2147483647
+        let b = seed % n
+        let delta = step % 29 - 11
+        if step % 4 == 0:
+            path(sums, lazy, parent, depth, head, tin, a, b, delta)
+        elif step % 4 == 1:
+            interval(sums, lazy, 1, 0, n, tin[a], tin[a] + size[a], delta)
+        elif step % 4 == 2:
+            checksum = checksum + (step + 1) * path(sums, lazy, parent, depth, head, tin, a, b, 0)
+        else:
+            checksum = checksum + (step + 1) * interval(sums, lazy, 1, 0, n, tin[a], tin[a] + size[a], 0)
+    print(sums[1])
+    print(checksum)

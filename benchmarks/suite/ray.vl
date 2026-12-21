@@ -1,0 +1,71 @@
+from std.io import FastScanner
+from std.math import floor, sqrt
+import std.async as jobs
+
+struct Vec3:
+    x: Float
+    y: Float
+    z: Float
+
+# Camera at the origin. The sphere is at (0.18, 0, 2.25) with radius 0.9.
+@inline(always)
+fn radiance(x: Float, y: Float) -> Float:
+    ray = Vec3(x, y, 1.0)
+    a = ray.x * ray.x + ray.y * ray.y + ray.z * ray.z
+    b = ray.x * 0.18 + ray.z * 2.25
+    disc = b * b - a * 4.2849
+    if disc < 0.0:
+        return 12.0
+    t = (b - sqrt(disc)) / a
+    normal = Vec3(ray.x * t - 0.18, ray.y * t, ray.z * t - 2.25)
+    light = (normal.x + normal.y * 2.0 - normal.z * 2.0) / 2.7
+    if light <= 0.0:
+        return 28.0
+    return 28.0 + 210.0 * light
+
+# Park-Miller. All integer products fit exactly in binary64.
+@inline(always)
+fn step(state: Float) -> Float:
+    x = state * 48271.0
+    return x - floor(x / 2147483647.0) * 2147483647.0
+
+fn pixels(n: Int) -> Float:
+    var value = 0.0
+    for _ in 0..n:
+        value = value + 1.0
+    return value
+
+fn render(width: Int, height: Int, samples: Int, seed: Float, lane: Int) -> Float:
+    w, h, count = pixels(width), pixels(height), pixels(samples)
+    var state = seed + pixels(lane) * 23839.0
+    var sum = 0.0
+    var row = lane
+    var y = pixels(lane)
+    while row < height:
+        var x = 0.0
+        for _ in 0..width:
+            var color = 0.0
+            for _ in 0..samples:
+                state = step(state)
+                jx = state / 2147483647.0
+                state = step(state)
+                jy = state / 2147483647.0
+                u = (2.0 * (x + jx) - w) / h
+                v = (h - 2.0 * (y + jy)) / h
+                color = color + radiance(u, v)
+            sum = sum + floor(color / count) * (y * w + x + 1.0)
+            x = x + 1.0
+        row = row + 4
+        y = y + 4.0
+    return sum
+
+fn main():
+    sc = FastScanner.stdin()
+    w, h, n = sc.next_i64(3)
+    seed = sc.next_float()
+    a = jobs.spawn(lambda () => render(w, h, n, seed, 0))
+    b = jobs.spawn(lambda () => render(w, h, n, seed, 1))
+    c = jobs.spawn(lambda () => render(w, h, n, seed, 2))
+    d = jobs.spawn(lambda () => render(w, h, n, seed, 3))
+    checksum = jobs.join(a) + jobs.join(b) + jobs.join(c) + jobs.join(d)
+    print(f"{checksum}")

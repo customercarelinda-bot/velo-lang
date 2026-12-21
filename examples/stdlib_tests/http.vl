@@ -1,0 +1,86 @@
+### Real loopback sockets. Every request uses an OS-assigned port.
+import std.http
+import std.async as jobs
+import std.fs
+from std.http import HttpServer, WebSocket, json
+from std.test import assert, assert_eq
+
+fn echo(ws: WebSocket):
+    try:
+        let data = ws.recv()?
+        ws.send("回声 " + data)?
+        ws.close()?
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn progress(received: Int, total: Int):
+    assert(received > 0)
+    assert(received <= total or total == -1)
+
+fn query(host: String) -> Int:
+    let response = http.get(host + "/rank?page=1")
+    assert_eq(response.text(), "[31,17,5]")
+    assert_eq(response.json().len(), 3)
+    return response.status
+
+fn submit(host: String) -> Int:
+    let payload = ["云", "river"]
+    let result = http.post(host + "/items", json: payload)
+    assert_eq(result.json().stringify(), "[\"云\",\"river\"]")
+    return result.status
+
+fn client_echo(url: String) -> Result[String, String]:
+    let client = WebSocket.connect(url)?
+    client.send("ok")?
+    return client.recv()
+
+@test
+fn routes_and_download():
+    let app = HttpServer.new()
+    let top_scores = [31, 17, 5]
+    app.get("/rank", req => json(top_scores))
+    app.post("/items", req => req.json())
+    try:
+        let listener = app.bind(0)?
+        let host = f"http://127.0.0.1:{listener.port()}"
+        let worker = jobs.spawn(lambda () => query(host))
+        assert_eq(app.serve_once(listener)?, 200)
+        assert_eq(worker.join(), 200)
+        let send = jobs.spawn(lambda () => submit(host))
+        assert_eq(app.serve_once(listener)?, 200)
+        assert_eq(send.join(), 200)
+        let missing = jobs.spawn(lambda () => http.get(host + "/other").status)
+        assert_eq(app.serve_once(listener)?, 404)
+        assert_eq(missing.join(), 404)
+        let folder = fs.make_temp_dir()?
+        let path = fs.join(folder, "排行.json")
+        defer:
+            fs.remove_file(path)
+            fs.remove_dir(folder)
+        let transfer = jobs.spawn(lambda () => http.download(host + "/rank", path, progress))
+        assert_eq(app.serve_once(listener)?, 200)
+        assert_eq(transfer.join()?, 9)
+        assert_eq(fs.read_text(path)?, "[31,17,5]")
+    catch detail:
+        print(detail)
+        assert(false)
+
+@test
+fn websocket_echo():
+    let app = HttpServer.new()
+    app.websocket("/echo", echo)
+    try:
+        let listener = app.bind(0)?
+        let url = f"ws://127.0.0.1:{listener.port()}/echo"
+        let client = jobs.spawn(lambda () => client_echo(url))
+        assert_eq(app.serve_once(listener)?, 101)
+        assert_eq(client.join()?, "回声 ok")
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn main():
+    routes_and_download()
+    websocket_echo()
+    print("std.http ok")

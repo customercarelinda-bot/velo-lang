@@ -1,0 +1,3 @@
+include <span.vlh>
+
+fn diagnostic(path: String, text: String, span: SourceSpan, message: String, help: String, color: Bool)

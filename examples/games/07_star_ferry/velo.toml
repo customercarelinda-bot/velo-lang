@@ -1,0 +1,4 @@
+[package]
+name = "StarFerry"
+version = "1.0.0"
+entry = "src/main.vl"

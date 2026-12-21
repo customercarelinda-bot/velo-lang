@@ -1,0 +1,26 @@
+from std.simd import f64x4
+from std.test import assert, assert_eq
+
+### Load groups of four lanes, then visit any remaining elements once.
+fn dot(a: Vec[Float], b: Vec[Float]) -> Float:
+    let n = a.len()
+    assert_eq(n, b.len())
+    var i = 0
+    var acc = f64x4.splat(0.0)
+    while i <= n - 4:
+        let x = f64x4.load_aligned(a, i)
+        let y = f64x4.load_aligned(b, i)
+        acc = x.fma(y, acc)
+        i = i + 4
+    var sum = acc.reduce_sum()
+    while i < n:
+        sum = sum + a[i] * b[i]
+        i = i + 1
+    return sum
+
+fn main():
+    let a = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    let b = [2.0] * a.len()
+    let result = dot(a, b)
+    assert(result == 110.0)
+    print(result)

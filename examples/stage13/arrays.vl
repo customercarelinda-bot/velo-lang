@@ -1,0 +1,30 @@
+const WIDTH: usize = 12
+const SEED: FixedVec[Int, WIDTH] = [1] * WIDTH
+
+fn ramp[const N: usize](start: Int) -> Array[Int, N]:
+    var data: Array[Int, N] = [0] * N
+    for i in 0..N:
+        data[i] = start + i
+    return data
+
+fn adjust[const N: usize](mut data: FixedVec[Int, N]):
+    data[0] = data[0] + 100
+    data[N - 1] = data[N - 1] + 200
+
+fn total[const N: usize](data: Array[Int, N]) -> Int:
+    var result = 0
+    for value in data:
+        result = result + value
+    return result
+
+fn main():
+    let original = ramp[WIDTH](1)
+    var copy = original
+    adjust(copy)
+    var seeded = SEED
+    adjust(seeded)
+    print(copy.len())
+    print(total(original))
+    print(total(copy))
+    print(total(SEED))
+    print(total(seeded))

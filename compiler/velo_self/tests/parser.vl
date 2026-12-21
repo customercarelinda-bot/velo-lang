@@ -1,0 +1,96 @@
+include <lexer.vlh>
+include <parser.vlh>
+from std.test import assert_eq, assert_true
+
+fn syntax_errors(source: String) -> Int:
+    let tokens = lex(source)
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        parse_source(tokens.kinds, tokens.words, nodes, errors, tokens.kinds.len())
+        return errors.len()
+
+@test
+fn precedence_and_node_links():
+    let tokens = lex("fn f(x: Int) -> Int:\n    return x + 2 * 3\n")
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        let root = parse(tokens.kinds, nodes, errors)
+        assert_eq(errors.len(), 0)
+        assert_eq(root, P_WIDTH)
+        assert_eq(nodes[0], 0)
+        let function = nodes[root + 4]
+        let body = nodes[function + 7]
+        let ret = nodes[body + 4]
+        let sum = nodes[ret + 4]
+        let left = nodes[sum + 4]
+        let right = nodes[left + 5]
+        assert_eq(nodes[body], P_BLOCK)
+        assert_eq(nodes[ret], P_RETURN)
+        assert_eq(nodes[sum], P_BINARY)
+        assert_eq(nodes[right], P_BINARY)
+        assert_eq(nodes[sum + 7], right)
+        assert_eq(nodes[right + 5], 0)
+        assert_eq(tokens.words[nodes[sum + 3]], "+")
+        assert_eq(tokens.words[nodes[right + 3]], "*")
+        assert_eq(tokens.words[nodes[right + 2] - 1], "3")
+
+@test
+fn header_boundary_allows_forwards_only_after_source():
+    let prefix = "fn hello():\n    return\n"
+    let primary = lex(prefix)
+    let text = prefix + "struct Node\nfn inspect(ref n: Node) -> Int\n"
+    let tokens = lex(text)
+    assert_eq(syntax_errors(text), 2)
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        let root = parse_unit(tokens.kinds, nodes, errors, primary.kinds.len() - 1)
+        assert_eq(errors.len(), 0)
+        let last = nodes[root + 7]
+        assert_eq(tokens.words[nodes[last + 3]], "inspect")
+        let param = nodes[last + 4]
+        assert_eq(nodes[param], P_PARAM)
+        assert_eq(nodes[param + 6], 1)
+
+@test
+fn recovers_at_sibling_and_enclosing_function():
+    let tokens = lex("fn bad():\n    let x =\n    let y =\n    return 1\nfn ok():\n    return 2\n")
+    region syntax:
+        var nodes = syntax.alloc(Vec.new[Int]())
+        var errors = syntax.alloc(Vec.new[Int]())
+        let root = parse(tokens.kinds, nodes, errors)
+        assert_eq(errors.len(), 2)
+        assert_true(errors[0] < errors[1])
+        let bad = nodes[root + 4]
+        let body = nodes[bad + 7]
+        let ret = nodes[body + 4]
+        assert_eq(nodes[ret], P_RETURN)
+        let ok = nodes[bad + 5]
+        assert_eq(tokens.words[nodes[ok + 3]], "ok")
+
+@test
+fn valid_nested_syntax():
+    assert_eq(syntax_errors("fn g():\n    x = a |> std.f[Int](b: 1)?\n    y = f[Map[Int, Array[Int, count(4)]]](x)\n"), 0)
+    assert_eq(syntax_errors("@noarc module\nfn h():\n    region r:\n        match values:\n            case Ok((x, y)) if x < y:\n                return x\n"), 0)
+    assert_eq(syntax_errors("fn f():\n    xs = {x: y for (x, y) in pairs if x > 0}\n    x, y = y, x\n"), 0)
+
+@test
+fn rejects_bad_syntax():
+    assert_true(syntax_errors("fn bad(self):\n    return\n") > 0)
+    assert_true(syntax_errors("type T = Vec[]\n") > 0)
+    assert_true(syntax_errors("fn bad(ref x: ref Int):\n    return\n") > 0)
+    assert_true(syntax_errors("fn f():\n    match n:\n        case n + 1:\n            return\n") > 0)
+    for fragment in ["move a.x", "x |> f + 1", "x |> f()??", "1..2..3", "1 < x < 9", "a[1:2:3]", "a, 1 = x"]:
+        assert_true(syntax_errors("fn f():\n    " + fragment + "\n") > 0)
+
+@test
+fn attribute_shape_and_targets():
+    let body = "\nfn f():\n    return\n"
+    assert_eq(syntax_errors("@cfg(all(os = \"linux\", not(opt = \"O0\")))\n@inline(always)" + body), 0)
+    assert_eq(syntax_errors("@kernel(workgroup = [16, 8, 1])" + body), 0)
+    for decoration in ["@unknown", "@test\n@test", "@inline(sometimes)", "@repr(C)", "@cfg(opt = \"O4\")", "@kernel(workgroup = [4, 4])"]:
+        assert_true(syntax_errors(decoration + body) > 0)
+    assert_true(syntax_errors("@test\nstruct T:\n    x: Int\n") > 0)
+    assert_true(syntax_errors("extern \"other\" fn query() -> Int\n") > 0)

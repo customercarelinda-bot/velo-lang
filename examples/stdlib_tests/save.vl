@@ -1,0 +1,66 @@
+from std.save import SaveFile
+import std.fs
+from std.test import assert, assert_eq
+
+enum Stage:
+    Camp
+    Battle(Int)
+
+struct Progress:
+    player: String
+    score: Int
+    stage: Stage
+
+@test
+fn save_recovery():
+    try:
+        let dir = fs.make_temp_dir()?
+        let slot = "slot1"
+        let path = SaveFile.path(slot, dir)?
+        let backup = f"{path}.bak"
+        let temp = f"{path}.tmp"
+        let start = Progress("new", 0, Stage.Camp)
+        let first = Progress("星港", 17, Stage.Battle(3))
+        let latest = Progress("星港", 42, Stage.Camp)
+        let empty = SaveFile.load_or(slot, start, directory: dir)
+        assert_eq(empty.score, 0)
+        SaveFile.save(slot, first, "demo", dir)?
+        let loaded = SaveFile.load[Progress](slot, "demo", dir)?
+        assert_eq(loaded.player, "星港")
+        match loaded.stage:
+            case Stage.Battle(level):
+                assert_eq(level, 3)
+            case Stage.Camp:
+                assert(false)
+        SaveFile.save(slot, latest, "demo", dir)?
+        let wrong = SaveFile.load_or(slot, start, "wrong", dir)
+        assert_eq(wrong.score, 0)
+        let intact = SaveFile.load_or(slot, start, "demo", dir)
+        assert_eq(intact.score, 42)
+        let mismatch = SaveFile.load_or(slot, -1, "demo", dir)
+        assert_eq(mismatch, -1)
+        # Simulate an interrupted write. Only a verified generation can be loaded.
+        fs.write_text(temp, "unfinished")?
+        fs.write_text(path, "VLS1")?
+        let restored = SaveFile.load_or(slot, start, "demo", dir)
+        assert_eq(restored.score, 17)
+        assert_eq(restored.player, "星港")
+        SaveFile.save(slot, latest, "demo", dir)?
+        SaveFile.rollback(slot, "demo", dir)?
+        let previous = SaveFile.load[Progress](slot, "demo", dir)?
+        assert_eq(previous.score, 17)
+        fs.write_text(path, "broken")?
+        fs.write_text(backup, "broken")?
+        let fallback = SaveFile.load_or(slot, start, "demo", dir)
+        assert_eq(fallback.score, 0)
+        fs.remove_file(temp)?
+        fs.remove_file(path)?
+        fs.remove_file(backup)?
+        fs.remove_dir(dir)?
+    catch reason:
+        print(reason)
+        assert(false)
+
+fn main():
+    save_recovery()
+    print("std.save ok")

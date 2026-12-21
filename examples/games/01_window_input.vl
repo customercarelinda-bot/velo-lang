@@ -1,0 +1,32 @@
+# WASD / left stick: change red and green. Click / Space / South: toggle blue.
+from std.math import round
+
+@game(title: "VeloPlay", width: 800, height: 600, fps: 120, vsync: true, resizable: true)
+fn init():
+    input.bind("toggle", [Mouse.Left, Key.Space, Pad.South])
+    std.game.scenes().push("day")
+
+fn on_event(e: Event):
+    if e.kind == EventKind.KeyPressed:
+        println(f"Key {e.code}")
+
+fn update(dt: f32):
+    if input.action_pressed("toggle"):
+        let scene = std.game.scenes()
+        if scene.current() == "day":
+            scene.switch("night", fade: 0.25)
+        else:
+            scene.switch("day", fade: 0.25)
+    if input.pressed(Key.Escape):
+        std.game.request_close()
+
+fn draw(g: Canvas):
+    keys = input.wasd()
+    stick = input.stick()
+    red = 0.25 + 0.25 * (keys.x + stick.x)
+    green = 0.25 + 0.25 * (keys.y + stick.y)
+    var blue = 0.18
+    if std.game.scenes().current() == "night":
+        blue = 1.0
+    g.clear(red, green, blue)
+    g.set_title(f"VeloPlay | {round(time.fps())} FPS | pads {input.pad_count()}")

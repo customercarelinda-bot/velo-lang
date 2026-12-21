@@ -1,0 +1,71 @@
+struct Number:
+    value: Int
+
+impl Number:
+    @inline(always)
+    fn __add__(self, b: Number) -> Number:
+        return Number(self.value + b.value)
+
+    fn __sub__(self, b: Number) -> Number:
+        return Number(self.value - b.value)
+
+    fn __mul__(self, b: Number) -> Number:
+        return Number(self.value * b.value)
+
+    fn __div__(self, b: Number) -> Number:
+        return Number(self.value / b.value)
+
+    fn __mod__(self, b: Number) -> Number:
+        return Number(self.value % b.value)
+
+    fn __neg__(self) -> Number:
+        return Number(-self.value)
+
+    fn __eq__(self, b: Number) -> Bool:
+        return self.value == b.value
+
+    fn __lt__(self, b: Number) -> Bool:
+        return self.value < b.value
+
+    fn __str__(self) -> String:
+        return f"Number({self.value})"
+
+class Pair:
+    data: Array[Int, 2]
+
+impl Pair:
+    fn __index__(self, i: Int) -> Int:
+        return self.data[i]
+
+    fn __index_set__(mut self, i: Int, v: Int):
+        self.data[i] = v
+
+    fn __call__(self, scale: Int = 1) -> Int:
+        return (self[0] + self[1]) * scale
+
+@cold
+@inline(never)
+fn invalid():
+    print("bad index")
+
+fn main():
+    let a = Number(14)
+    let b = Number(3)
+    print(a + b)
+    print(a - b)
+    print(a * b)
+    print(a / b)
+    print(a % b)
+    print(f"{-b}")
+    print(a == b)
+    print(a != b)
+    print(b < a)
+    var p = Pair([2, 5])
+    p[1] = 9
+    @unlikely
+    if p[0] < 0:
+        invalid()
+    @likely
+    if p[1] > 0:
+        print(p())
+        print(p(scale: 2))

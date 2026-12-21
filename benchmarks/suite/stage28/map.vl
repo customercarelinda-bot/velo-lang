@@ -1,0 +1,15 @@
+@inline(never)
+fn lookup(n: Int) -> Int:
+    let table: Map[Int, Int] = Map.new()
+    for i in 0..n:
+        table.insert(i * 1000003, i - 19)
+    var total = 0
+    for i in 0..n:
+        match table.get((i * 97 % n) * 1000003):
+            case Some(value):
+                total = total + value
+            case none:
+                return -1
+    return total
+
+println(lookup(input_int()))

@@ -1,0 +1,15 @@
+nums = [9, 3, 5, -1]
+println(len(nums), sum(nums), min(nums), max(nums))
+println(min(5, -3, 7), max(0, 25), abs(-17))
+println(pow(2, 10), pow(2.0, 3.0), gcd(54, 24), lcm(6, 8))
+println(sum([2.5, 3.25]), abs(-1.5), len("你好Velo"))
+println(min(["beta", "alpha"]), max("a", "b"))
+sort(nums)
+println(nums[0], nums[3])
+var x = 2
+var y = 9
+swap(x, y)
+println(x, y)
+println([])
+println(len([]), sum([]))
+print()

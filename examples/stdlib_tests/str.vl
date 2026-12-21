@@ -1,0 +1,56 @@
+import std.str as strings
+from std.test import assert, assert_eq
+
+fn main():
+    let text = strings.trim("\t 你好、Velo、Velo! \n")
+    assert_eq(text, "你好、Velo、Velo!")
+    assert_eq(text.find("Velo"), 9)
+    assert_eq(text.rfind("Velo"), 16)
+    assert_eq(text.find("missing"), -1)
+    assert_eq(text.count("Velo"), 2)
+    assert(text.starts_with("你") and text.ends_with("!"))
+    assert(text.contains("好、V"))
+    let cleaned = text.strip_prefix("你好、").strip_suffix("!")
+    let chunks = cleaned.split("、")
+    assert_eq(chunks.len(), 2)
+    assert_eq(chunks[1], "Velo")
+    assert_eq(", ".join(chunks), "Velo, Velo")
+    assert_eq(strings.join("a,,b,".split(","), "-"), "a--b-")
+    assert_eq("   a\t b \n".split_whitespace().len(), 2)
+    assert_eq("a\r\nb\n".lines()[0], "a")
+    assert_eq(" x ".trim_start(), "x ")
+    assert_eq(" x ".trim_end(), " x")
+    assert_eq(cleaned.replace("Velo", "X"), "X、X")
+    assert_eq("Straße".upper(), "STRASSE")
+    assert_eq("VoL".lower(), "vol")
+    let glyphs = "λ🐱"
+    assert_eq(glyphs.char_len(), 2)
+    assert_eq(glyphs.byte_len(), 6)
+    assert_eq(glyphs.chars()[0], 'λ')
+    assert_eq(glyphs.bytes()[0], 206)
+    try:
+        assert_eq(strings.from_utf8(glyphs.bytes())?, glyphs)
+        assert_eq(" -123 ".parse_int()?, -123)
+        assert_eq(strings.parse_int("+9223372036854775807")?, 9223372036854775807)
+        assert(strings.parse_float("-25.0e-1")? == -2.5)
+    catch detail:
+        print(detail)
+        assert(false)
+    match strings.from_utf8([255]):
+        case Err(reason):
+            assert(reason != "")
+        case Ok(unexpected):
+            assert(false)
+    for bad in ["", "9223372036854775808", "42x", "+", "3.5"]:
+        match bad.parse_int():
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+    for bad in ["1e500", "NaN", "12.4.5"]:
+        match bad.parse_float():
+            case Err(reason):
+                assert(reason != "")
+            case Ok(_):
+                assert(false)
+    print("std.str ok")

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velo Studio</title><link rel="icon" href="/velo-icon.svg"></head>
+<body>
+<header data-tauri-drag-region>
+  <img src="/velo-icon.svg" width="24" height="24" class="brand" alt=""><b data-tauri-drag-region>Velo Studio</b>
+  <nav id="menu"></nav><div class="stretch" data-tauri-drag-region></div>
+  <span id="caption" data-tauri-drag-region></span>
+  <div id="windowActions"></div>
+</header>
+<div id="toolbar"></div>
+<main>
+ <aside id="rail"></aside>
+ <section id="sidebar"><div id="explorer"></div><div id="assets" hidden></div><div id="tests" hidden></div><div id="inspect" hidden></div></section>
+ <div id="vsplit"></div>
+ <section id="desk">
+  <div id="tabline"><div id="tabs"></div><div id="tabtools"></div></div>
+  <div id="crumb"></div>
+  <div id="code"></div>
+  <div id="hsplit"></div>
+  <div id="bottom">
+   <div id="panels"><div id="panelTabs"></div><div id="panelTools"></div></div>
+   <div id="terminal"><pre id="log"></pre><div id="inputLine" hidden><span>❯</span><input id="stdin" aria-label="标准输入" autocomplete="off" placeholder="输入后按 Enter 发送，Ctrl+Z 结束输入"><button id="send" title="发送输入">发送</button></div></div>
+   <div id="issues" hidden></div>
+   <iframe id="graph" hidden sandbox="allow-scripts" title="性能火焰图"></iframe>
+  </div>
+ </section>
+</main>
+<footer><span id="state"></span><span id="lsp"></span><span id="metrics"></span><span class="stretch"></span><span id="cursor"></span><span>空格: 4</span><span>UTF-8</span><span id="lang">Velo</span></footer>
+<div id="popup" hidden></div><div id="notice" hidden></div>
+<dialog id="dialog"><form method="dialog"><h3></h3><p></p><input autocomplete="off" aria-label="输入"><div></div></form></dialog>
+<dialog class="wizard" id="projectWizard" aria-labelledby="newTitle">
+  <form method="dialog">
+    <h3 id="newTitle">新建游戏工程向导</h3>
+    <fieldset aria-label="选择工程模板"></fieldset>
+    <label for="projectName">工程名称</label>
+    <input id="projectName" required maxlength="80" pattern="[A-Za-z_][A-Za-z0-9_\-]*" title="以英文字母或下划线开头，可包含数字和连字符" autocomplete="off" spellcheck="false">
+    <p>下一步选择父目录。Studio 将新建同名文件夹，已有工程不会被覆盖。</p>
+    <div><button type="button">取消</button><button class="primary" value="ok" id="createProject">选择目录并创建…</button></div>
+  </form>
+</dialog>
+<dialog class="wizard" id="bundleWizard" aria-labelledby="bundleTitle">
+  <form method="dialog">
+    <h3 id="bundleTitle">一键打包游戏</h3>
+    <p>保存当前修改，打包工程入口及 assets/ 资源。</p>
+    <code></code>
+    <fieldset aria-label="发布平台"></fieldset>
+    <div><button type="button">取消</button><button class="primary" value="ok" id="startBundle">开始打包</button></div>
+  </form>
+</dialog>
+<script type="module" src="/src/main.ts"></script></body></html>

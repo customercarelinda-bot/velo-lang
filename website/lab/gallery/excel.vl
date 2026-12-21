@@ -1,0 +1,6 @@
+import std.excel
+fn main():
+    let rows = [["name", "score"], ["Ada", "98"]]
+    excel.write_sheet("run.xlsx", "A", rows)
+    let sheet = excel.read_sheet("run.xlsx", "A")
+    println(sheet.get(0, "score"))

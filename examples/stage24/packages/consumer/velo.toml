@@ -1,0 +1,9 @@
+[package]
+name = "consumer"
+version = "0.1.0"
+
+[registry]
+path = "../target/registry"
+
+[dependencies]
+plus-one = "^1.2"

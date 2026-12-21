@@ -1,0 +1,44 @@
+include <backend/platform.vlh>
+import std.fs as host_fs
+import std.str as host_str
+import std.cli as host_cli
+
+# Stage 1 bindings. Freestanding builds implement these operations in pe.vl.
+fn nt_bytes(text: String) -> Vec[Int]:
+    return host_str.bytes(text)
+
+fn nt_string(data: Vec[Int]) -> String:
+    match host_str.from_utf8(data):
+        case Ok(text):
+            return text
+        case Err(_):
+            return "invalid UTF-8"
+
+fn nt_read(path: Vec[Int]) -> Vec[Int]:
+    match host_fs.read_bytes(nt_string(path)):
+        case Ok(data):
+            return data
+        case Err(_):
+            return Vec[Int].new()
+
+fn nt_write(path: Vec[Int], data: Vec[Int]) -> Int:
+    match host_fs.write_bytes(nt_string(path), data):
+        case Ok(_):
+            return 0
+        case Err(_):
+            return 1
+
+fn nt_dir(path: Vec[Int]) -> Bool:
+    return host_fs.is_dir(nt_string(path))
+
+fn nt_args() -> Vec[Vec[Int]]:
+    let result = n_lists()
+    for arg in host_cli.args():
+        result.push(nt_bytes(arg))
+    return result
+
+fn nt_say(data: Vec[Int]):
+    print(nt_string(data))
+
+fn nt_exit(status: Int):
+    std.os.exit(status)

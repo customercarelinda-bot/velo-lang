@@ -1,0 +1,40 @@
+### 析构按声明逆序执行。defer 仍可访问同一层的资源。
+struct Guard:
+    id: Int
+
+impl Guard:
+    fn __drop__(mut self):
+        print(self.id)
+
+fn acquire() -> Guard:
+    let ticket = Guard(7)
+    return move ticket
+
+fn work(fail: Bool) -> Result[Int, String]:
+    let first = Guard(4)
+    let second = Guard(5)
+    defer:
+        print("leaving work")
+    if fail:
+        let local = Guard(6)
+        raise "failed"
+    return Ok(42)
+
+fn main():
+    let outer = Guard(1)
+    defer:
+        print(outer.id + 100)
+    var i = 0
+    loop:
+        i = i + 1
+        let round = Guard(i + 1)
+        if i == 1:
+            continue
+        break
+    try:
+        let pending = acquire()
+        let owner = move pending
+        print(work(false)?)
+        print(work(true)?)
+    catch message:
+        print(message)

@@ -1,0 +1,16 @@
+from std.math import gcd
+
+### A pair of positive integers.
+struct Pair:
+    left: Int
+    right: Int
+
+impl Pair:
+    ### Return the greatest common divisor of both values.
+    fn divisor(ref self) -> Int:
+        return gcd(self.left, self.right)
+
+fn main():
+    let pair = Pair(84, 126)
+    let result = pair.divisor()
+    print(f"gcd({pair.left}, {pair.right}) = {result}")

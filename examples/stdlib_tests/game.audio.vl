@@ -1,0 +1,35 @@
+from std.game.audio import audio, sfx, Synth, Wave, rand
+from std.test import assert, assert_eq
+
+fn main():
+    audio.mute()
+    audio.master_volume = 0.5
+    audio.sfx_volume = 0.25
+    audio.music_volume = 0.75
+    assert(audio.master_volume == 0.5)
+    assert(audio.sfx_volume == 0.25)
+    assert(audio.music_volume == 0.75)
+    assert(audio.sample_rate() >= 8000)
+    audio.listener(0.0, 0.0, distance: 10.0)
+    pitch = rand(0.9, 1.1)
+    assert(pitch >= 0.9 and pitch <= 1.1)
+    pulse = Synth.square(freq: 440 -> 880, dur: 0.15).env(0.01, 0.14).play()
+    pulse.position(0.0, 3.0, 4.0)
+    Synth.pink().adsr(0.01, 0.04, 0.5, 0.05).lowpass(800.0).play_at(1.0, 2.0)
+    sfx.jump()
+    sfx.coin()
+    sfx.laser()
+    sfx.explosion()
+    sfx.hit()
+    sfx.powerup()
+    sfx.click()
+    sfx.gameover()
+    melody = sfx.play_melody("C4 E4 G4 C5", bpm: 140, wave: Wave.Triangle, repeat: true)
+    assert(melody.playing())
+    melody.pause()
+    melody.resume()
+    melody.stop(fade: 0.04)
+    assert(audio.peak() == 0.0)
+    audio.stop_all()
+    audio.close()
+    println("std.game.audio ok")

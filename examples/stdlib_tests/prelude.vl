@@ -1,0 +1,12 @@
+from std.test import assert_eq
+import std.prelude
+
+fn main():
+    values = prelude.range(5)
+    positive = values |> filter(x => x > 0)
+    assert_eq(sum(positive), 10)
+    assert_eq(len(positive), 4)
+    assert_eq(max(positive), 4)
+    assert_eq(min(positive), 1)
+    assert_eq(sum(map(positive, x => x * x)), 30)
+    println("std.prelude ok")

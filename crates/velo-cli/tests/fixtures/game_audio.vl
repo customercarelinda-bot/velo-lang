@@ -1,0 +1,71 @@
+from std.game.audio import audio, Sound, Music, Voice, rand
+from std.test import assert, assert_eq
+from std.time import sleep_ms
+
+# Poll for an observed callback state. No assumptions about thread start time
+# or how many blocks were consumed during compilation, decoding or a fade.
+fn wait_signal(audible: Bool):
+    for i in 0..1000:
+        if (audio.peak() > 0.0) == audible:
+            return
+        sleep_ms(2)
+    assert(false)
+
+fn wait_stopped(voice: Voice):
+    for i in 0..1000:
+        if not voice.playing():
+            return
+        sleep_ms(2)
+    assert(false)
+
+fn main():
+    assert(not audio.available())
+    assert(audio.sample_rate() > 0)
+    hit = Sound.load("hit.wav")
+    assert_eq(hit.id, Sound.load("./hit.wav").id)
+    first = hit.play(pitch: rand(0.9, 1.1), repeat: true)
+    wait_signal(true)
+    first.pause()
+    wait_signal(false)
+    first.resume()
+    wait_signal(true)
+    first.stop()
+    wait_stopped(first)
+    wait_signal(false)
+
+    audio.listener(4.0, 0.0, distance: 10.0)
+    spatial = hit.play_at(1.0, 2.0, repeat: true)
+    spatial.position(6.0, 1.0, 3.0)
+    wait_signal(true)
+    for i in 0..40:
+        hit.play(volume: 0.01, pitch: rand(0.9, 1.1), repeat: true)
+    audio.sfx_volume = 0.0
+    wait_signal(false)
+    audio.sfx_volume = 0.5
+    wait_signal(true)
+    assert(spatial.playing())
+    audio.stop_all()
+    wait_stopped(spatial)
+    wait_signal(false)
+    println("sound ok")
+
+    intro = Music.stream("hit.wav").loop_points(0.015, 0.08)
+    theme = Music.stream("music.wav")
+    previous = intro.fade_in(0.015)
+    wait_signal(true)
+    current = intro.crossfade(theme, seconds: 0.025)
+    wait_stopped(previous)
+    assert(current.playing())
+    audio.mute()
+    wait_signal(false)
+    audio.unmute()
+    wait_signal(true)
+    audio.music_volume = 0.0
+    wait_signal(false)
+    audio.music_volume = 0.8
+    wait_signal(true)
+    theme.fade_out(0.01)
+    wait_stopped(current)
+    wait_signal(false)
+    audio.close()
+    println("music ok")

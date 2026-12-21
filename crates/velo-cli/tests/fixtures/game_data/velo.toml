@@ -1,0 +1,4 @@
+[package]
+name = "GameData"
+version = "1.0.0"
+entry = "main.vl"

@@ -1,0 +1,64 @@
+from std.test import assert, assert_eq
+import std.fs
+import std.json
+
+@derive(Debug, Clone, Eq, Json, Save)
+struct Enemy:
+    name: String
+    hp: Int
+    alive: Bool
+    speed: Float
+
+@derive(Debug, Clone, Eq, Json, Save)
+struct Squad:
+    leader: Enemy
+    scores: Vec[Int]
+
+@test
+fn roundtrip():
+    let boss = Enemy("星港", 70, true, 3.5)
+    let copy = boss.clone()
+    assert(copy == boss)
+    assert(copy != Enemy("星港", 0, false, 0.0))
+    println(boss)
+    assert_eq(copy.debug(), boss.debug())
+    try:
+        let raw = json.dumps(boss)
+        let data = json.parse(raw)?
+        let squad = Squad(boss, [9, 18])
+        var changed = squad.clone()
+        changed.scores[0] = 0
+        assert(squad != changed)
+        assert_eq(squad.scores[0], 9)
+        match Squad.from_json(squad.to_json()):
+            case Some(decoded):
+                assert(decoded == squad)
+            case none:
+                assert(false)
+        match Enemy.from_json(data):
+            case Some(enemy):
+                assert(enemy == boss)
+            case none:
+                assert(false)
+        match Enemy.from_json(json.object()):
+            case Some(_):
+                assert(false)
+            case none:
+                assert(true)
+        let base = fs.make_temp_dir()?
+        squad.save("party", directory: base)?
+        let party = Squad.load("party", directory: base)?
+        assert(squad == party)
+        fs.remove_file(std.save.SaveFile.path("party", base)?)?
+        boss.save("boss", directory: base)?
+        let loaded = Enemy.load("boss", directory: base)?
+        assert(loaded == boss)
+        fs.remove_file(std.save.SaveFile.path("boss", base)?)?
+        fs.remove_dir(base)?
+    catch detail:
+        print(detail)
+        assert(false)
+
+fn main():
+    roundtrip()
+    print("derive ok")

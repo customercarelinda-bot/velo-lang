@@ -1,0 +1,167 @@
+# 琥珀空庭 · Amber Court   /   一座云中庭院，五枚日晶
+from std.game import Window, Canvas, Vec2, Key, Mouse, Align, input, time
+from std.game.audio import sfx
+from std.game.d3 import Camera3D, Mesh, Quat, Vec3, sun, ambient, point_light, sky, fog
+from std.math import sin, cos
+from std.os import env_or
+from std.test import assert
+
+@cfg(not(arch = "wasm32"))
+fn smoke() -> Bool:
+    return env_or("VELOPLAY_SHOWCASE_TEST", "") == "1"
+
+@cfg(arch = "wasm32")
+fn smoke() -> Bool:
+    return false
+
+fn block(x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, color: Int):
+    Mesh.cube().draw(Vec3(x, y, z), color, scale: Vec3(w, h, d))
+
+fn blossom(x: Float, z: Float):
+    block(x, 1.6, z, 0.55, 3.2, 0.55, 0x643D58FF)
+    block(x - 0.48, 2.31, z, 1.2, 0.38, 0.38, 0x794059FF)
+    block(x - 1.4, 2.52, z, 1.6, 0.58, 1.7, 0xFE779BFF)
+    block(x, 2.95, z, 3.8, 0.9, 2.8, 0xE24962FF)
+    block(x + 0.6, 3.58, z, 3.2, 0.95, 3.6, 0xFF7794FF)
+    block(x + 1.5, 3.1, z + 1.5, 1.65, 0.77, 1.22, 0xFF8993FF)
+    block(x, 4.25, z, 2.7, 0.72, 2.45, 0xFFB5ACFF)
+    block(x - 1.7, 3.45, z + 0.55, 1.6, 0.75, 2.2, 0xFFA4ABFF)
+
+fn court(t: Float):
+    block(0.0, -0.5, 0.0, 24.0, 1.0, 24.0, 0x5CB9A0FF)
+    for s in [-1.0, 1.0]:
+        block(1.63 * s, 0.01, 0.0, 0.09, 0.03, 24.0, 0xFFC550FF)
+        block(2.3 * s, 2.2, -5.0, 0.55, 4.4, 0.55, 0xF35031FF)
+        block(2.3 * s, 0.44, -5.0, 0.78, 0.88, 0.78, 0x30385FFF)
+        block(3.5 * s, 4.7, -5.0, 1.5, 0.32, 1.25, 0x282C54FF)
+        for z in [-8.0, 2.0, 10.0]:
+            blossom(s * 5.0, z)
+        for z in [-7.0, 0.0, 7.0]:
+            block(11.7 * s, 0.6, z, 0.6, 1.2, 0.6, 0x275375FF)
+            block(11.7 * s, 1.35, z, 0.42, 0.3, 0.42, 0xFFE39FFF)
+    block(0.0, 3.6, -5.0, 6.6, 0.23, 0.42, 0xF35031FF)
+    block(0.0, 4.2, -5.0, 7.4, 0.38, 0.65, 0xFF8A34FF)
+    block(0.0, 4.5, -5.0, 7.6, 0.32, 1.25, 0x282C54FF)
+    for z in [-11.0, -9.0, -7.0, -5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 7.0, 9.0, 11.0]:
+        block(0.0, 0.0, z, 3.0, 0.08, 1.88, 0xDCC7A6FF)
+        for s in [-1.0, 1.0]:
+            x = s * (3.9 + 1.92 * sin(z * s + 2.1))
+            block(x, 0.07, z, 0.36, 0.22, 0.36, 0x22967AFF)
+            block(x + 0.24, 0.16, z, 0.22, 0.32, 0.25, 0xB7ED7BFF)
+            block(x, 0.26, z, 0.15, 0.18, 0.15, 0xFFFFABFF)
+            block(x + sin(t + z), 1.5 + sin(t * s + z), z + cos(t), 0.1, 0.04, 0.11, 0xFF8FB2FF)
+    # 悬在云海里的小岛。
+    for a in [0.0, 0.8, 1.6, 2.4, 3.2, 4.0, 4.8, 5.6]:
+        x, z = 29.0 * sin(a), -29.0 * cos(a)
+        block(x, -3.0, z, 7.0, 6.0, 7.0, 0x524E89FF)
+        block(x, 0.0, z, 8.0, 0.5, 8.0, 0x7AB969FF)
+        blossom(x, z)
+        block(x + 4.0, 9.0 + sin(t + a), z, 10.0, 0.7, 3.0, 0xFFF6E4FF)
+        block(x + 6.0, 9.8 + sin(t + a), z, 4.5, 1.4, 2.6, 0xFFF6E4FF)
+
+# X 和 Z 逐轴碰撞，沿着树干和门柱滑动。
+fn clear_path(x: Float, z: Float) -> Bool:
+    if abs(x) > 11.0 or abs(z) > 11.0:
+        return false
+    if abs(abs(x) - 2.3) < 0.7 and abs(z + 5.0) < 0.7:
+        return false
+    return abs(abs(x) - 5.0) > 0.65 or (abs(z + 8.0) > 0.65 and abs(z - 2.0) > 0.65 and abs(z - 10.0) > 0.65)
+
+fn crystal(x: Float, z: Float, t: Float):
+    p = Vec3(x, 1.13 + 0.14 * sin(t * 3.0), z)
+    point_light(p, 0xFF950FFF, 3.0 + sin(t * 3.0), 3.75)
+    Mesh.cube().draw(p, 0xFFB61AFF, Quat.euler(t * 1.9, 0.62, 0.785), Vec3(0.7, 0.7, 0.7))
+    for a in [0.0, 2.09, 4.19]:
+        block(x + 0.86 * cos(t + a), p.y + 0.34 * sin(t * 3.0 + a), z + 0.86 * sin(t + a), 0.1, 0.1, 0.1, 0xFFF7BAFF)
+
+fn hud(g: Canvas, x: Float, z: Float, yaw: Float, left: Vec[Bool], gems: Vec[Vec2], score: Int):
+    g.round_rect(24.0, 22.0, 218.0, 54.0, 13.0, 0x11233FEC)
+    g.rect(44.0, 40.0, 18.0, 18.0, 0xFFBF44FF, rotation: 0.785)
+    g.text(f"日晶收集    {score} / 5", 83.0, 34.0, 21.0, 0xFFF6DEFF)
+    g.round_rect(790.0, 22.0, 146.0, 146.0, 14.0, 0x102640ED)
+    g.round_rect(803.0, 35.0, 120.0, 120.0, 5.0, 0xBCECEE60, stroke: 1.0)
+    g.rect(855.0, 35.0, 16.0, 120.0, 0xFFEFD218)
+    for sx in [851.5, 874.5]:
+        g.rect(sx - 2.5, 67.5, 5.0, 5.0, 0xF78A65A0)
+    for sx in [838.0, 888.0]:
+        for sy in [55.0, 105.0, 145.0]:
+            g.circle(sx, sy, 6.0, 0xFD869865)
+    for i in 0..gems.len():
+        if left[i]:
+            g.rect(859.0 + 5.0 * gems[i].x, 91.0 + 5.0 * gems[i].y, 8.0, 8.0, 0xFFD046FF, rotation: 0.785)
+    u, v = 863.0 + 5.0 * x, 95.0 + 5.0 * z
+    g.polygon([u, v, u + 17.0 * sin(yaw - 0.8), v - 17.0 * cos(yaw - 0.8), u + 17.0 * sin(yaw + 0.8), v - 17.0 * cos(yaw + 0.8)], 0x62EEFF47)
+    g.line(u, v, u + 13.0 * sin(yaw), v - 13.0 * cos(yaw), 0x6DFFFFFF, 3.0)
+    g.circle(u, v, 4.5, 0xFFFFFFFF)
+    if score < 5:
+        g.circle(480.0, 270.0, 6.0, 0x113244AE, stroke: 1.5)
+        g.circle(480.0, 270.0, 4.0, 0xFFFFFFFF, stroke: 2.0)
+    g.round_rect(190.0, 480.0, 580.0, 38.0, 12.0, 0x0C2040E2)
+    g.text("WASD 移动    左右键转向    按住画面行进    空格冲刺    R 重来", 480.0, 488.0, 17.0, align: Align.Center)
+    if score == 5:
+        g.round_rect(300.0, 213.0, 360.0, 114.0, 16.0, 0x11233FEE)
+        g.text("空庭重焕光芒", 480.0, 228.0, 28.0, 0xFFDC7FFF, align: Align.Center)
+        g.text("按 R 或点击再玩", 480.0, 277.0, 18.0, align: Align.Center)
+
+fn main():
+    w = Window.open("琥珀空庭   /   Amber Court", width: 960, height: 540, fps: 60, resizable: false)
+    defer:
+        w.close()
+    g, cam = w.canvas(), Camera3D.new(fov: 68.0)
+    sun(Vec3(-0.72, -0.86, -0.58), 0xFFECC9FF, power: 1.4)
+    ambient(0xBCD7FFFF, power: 0.59)
+    sky(0x1389FFFF, 0xFFE8BCFF)
+    fog(0xFFE2CAFF, 0.017)
+    gems = [Vec2(0, 4.5), Vec2(-8, 5), Vec2(8, 1), Vec2(-3, -7), Vec2(6.8, -8)]
+    var left = [true] * 5
+    var x, z, yaw = 0.0, 9.5, 0.0
+    var score, frame = 0, 0
+    var dash, pickup = -2.0, -2.0
+    test = smoke()
+    while w.next_frame() and not input.pressed(Key.Escape):
+        if input.pressed(Key.R) or (score == 5 and input.mouse_pressed(Mouse.Left)):
+            x, z, yaw, score, dash, pickup = 0.0, 9.5, 0.0, 0, -2.0, -2.0
+            left = [true] * 5
+        frame = frame + 1
+        t, dt = time.elapsed(), min(time.dt(), 0.06)
+        walk, turn = input.wasd(), input.arrows()
+        var step = max(-1.0, min(1.0, -walk.y - turn.y))
+        yaw = yaw + turn.x * dt * 2.2
+        if input.mouse_down(Mouse.Left):
+            yaw = yaw + (input.mouse_pos().x - 480.0) * dt * 0.005
+            step = 1.0
+        var stride = 5.0 * dt
+        if score < 5 and input.pressed(Key.Space) and t - dash > 0.9:
+            dash = t
+            sfx.jump()
+        if t - dash < 0.2:
+            step, stride = 1.0, dt * 11.0
+        if test:
+            step, stride = 1.0, 0.2
+        dx, dz = sin(yaw), -cos(yaw)
+        nx, nz = x + stride * (dx * step - dz * walk.x), z + stride * (dz * step + dx * walk.x)
+        if score < 5 and clear_path(nx, z):
+            x = nx
+        if score < 5 and clear_path(x, nz):
+            z = nz
+        cam.look_at(Vec3(x, 1.75, z), Vec3(x + dx, 1.66, z + dz))
+        cam.begin()
+        court(t)
+        for i in 0..gems.len():
+            p = gems[i]
+            if left[i] and (p.x - x) * (p.x - x) + (p.y - z) * (p.y - z) < 1.0:
+                left[i] = false
+                score, pickup = score + 1, t
+                if score == 5:
+                    sfx.powerup()
+                else:
+                    sfx.coin()
+            if left[i]:
+                crystal(p.x, p.y, t + p.x)
+        if t - pickup < 0.38:
+            g.circle(480.0, 270.0, 30.0 + 385.0 * (t - pickup), 0xFFE06EFF, stroke: 4.0, opacity: 1.0 - (t - pickup) / 0.38)
+        hud(g, x, z, yaw, left, gems, score)
+        w.present()
+        if test and frame == 32:
+            assert(score == 1 and not left[0] and not clear_path(5.0, 2.0))
+            break

@@ -1,0 +1,3 @@
+include <backend/x86_64_emit.vlh>
+include <backend/wasm_native.vlh>
+fn n_compile(u: NSource, format: Int) -> Vec[Int]

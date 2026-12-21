@@ -1,0 +1,26 @@
+{
+  "name": "velo-site",
+  "private": true,
+  "version": "5.0.0",
+  "type": "module",
+  "scripts": {
+    "prepareSite": "node scripts/prepare.mjs",
+    "sync:defender": "node scripts/defender.mjs && tsc --noEmit && vite build && node scripts/check.mjs",
+    "test:defender": "node scripts/test-defender.mjs",
+    "test:api": "node scripts/test-api-v5.mjs",
+    "build": "npm run prepareSite && tsc --noEmit && vite build && node scripts/check.mjs",
+    "dev": "npm run prepareSite && vite",
+    "preview": "vite preview",
+    "test:layout": "node scripts/test-release.mjs --local-layout",
+    "test:release": "node scripts/test-release.mjs"
+  },
+  "devDependencies": {
+    "fflate": "0.8.2",
+    "highlight.js": "^11.11.1",
+    "lucide": "0.563.0",
+    "marked": "^16.4.0",
+    "playwright-core": "1.61.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

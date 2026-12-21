@@ -1,0 +1,7 @@
+from std.io import FastWriter
+
+out = FastWriter.stdout()
+n = scan.i64()
+for i in 0..n:
+    out.writeln_i64(scan.i64() + 1)
+out.flush()

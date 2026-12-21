@@ -1,0 +1,291 @@
+# 青苔哨塔 / MOSSKEEP    空格出击或暂停，点击基座建塔或升级，R 重开。
+from std.game import Window, Canvas, Vec2, RenderTarget, Texture, input, Mouse, Key, time, Align
+from std.game.audio import sfx
+import std.game.fx as fx
+from std.math import sin, hypot
+from std.os import env_or
+from std.test import assert
+
+const INK: Int = 0x142F34FF
+const GOLD: Int = 0xFFCE58FF
+const CREAM: Int = 0xFFFFDFFF
+
+@cfg(not(arch = "wasm32"))
+fn smoke() -> Bool:
+    return env_or("VELOPLAY_SHOWCASE_TEST", "") == "1"
+
+@cfg(arch = "wasm32")
+fn smoke() -> Bool:
+    return false
+
+# 沿山路的弧长。每 60 像素是一格，敌人与铺路共用一条路线。
+fn road(d: Float) -> Vec2:
+    if d < 240.0:
+        return Vec2(d - 30.0, 150.0)
+    if d < 480.0:
+        return Vec2(210.0, d - 90.0)
+    if d < 720.0:
+        return Vec2(d - 270.0, 390.0)
+    if d < 960.0:
+        return Vec2(450.0, 1110.0 - d)
+    if d < 1200.0:
+        return Vec2(d - 510.0, 150.0)
+    if d < 1440.0:
+        return Vec2(690.0, d - 1050.0)
+    return Vec2(d - 750.0, 390.0)
+
+fn grove(g: Canvas, x: Float, y: Float):
+    g.ellipse(x, y + 9.0, 25.0, 15.0, 0x206347AA)
+    g.circle(x, y, 22.0, 0x195447FF)
+    g.circle(x, y - 6.0, 19.0, 0x23815FFF)
+    g.circle(x - 3.0, y - 12.0, 15.0, 0x45AC66FF)
+    g.circle(x - 8.0, y - 17.0, 8.0, 0x81D665FF)
+    if sin(x * y) > 0.0:
+        g.circle(x + 8.0, y, 4.0, 0xFFA052FF)
+        g.circle(x - 1.0, y + 3.0, 3.0, GOLD)
+
+# 地图只画一次，含砖缝、林冠与水晶圣坛。
+fn landscape(g: Canvas) -> Texture:
+    map = RenderTarget.new(960, 540)
+    g.begin(map)
+    g.clear_color(0x7ECB70FF)
+    var x = 30.0
+    while x < 960.0:
+        var y = 90.0
+        while y < 480.0:
+            n = sin(x * 0.8 + y * 0.5)
+            g.round_rect(x - 29.0, y - 29.0, 58.0, 58.0, 6.0, 0xB7E96E44, opacity: 0.5 + 0.5 * n)
+            g.line(x - 15.0, y + 6.0, x - 20.0, y, 0x50AB5CFF, 3.0)
+            g.line(x - 15.0, y + 6.0, x - 12.0, y - 2.0, 0x50AB5CFF, 3.0)
+            g.circle(x + 14.0, y + 12.0 * n, 3.0, 0xE9F999FF)
+            if n > 0.6:
+                g.circle(x + 9.0, y + 6.0, 5.0, CREAM)
+                g.circle(x + 9.0, y + 6.0, 2.0, 0xFCAF28FF)
+            if y == 90.0 or y == 450.0 or (x < 120.0 and y > 200.0) or (x > 850.0 and y < 340.0) or (y == 270.0 and (x == 330.0 or x == 570.0)):
+                grove(g, x + n * 9.0, y + n * 8.0)
+                grove(g, x + 26.0, y + 12.0 - n * 7.0)
+            y = y + 60.0
+        x = x + 60.0
+    var d = 0.0
+    while d <= 1620.0:
+        p = road(d)
+        g.round_rect(p.x - 31.0, p.y - 30.0, 62.0, 65.0, 8.0, 0xAA864BFF)
+        g.round_rect(p.x - 30.0, p.y - 30.0, 60.0, 59.0, 7.0, 0xF4D795FF)
+        g.rect(p.x + 12.0, p.y + 14.0, 9.0, 4.0, 0xDFBE7BFF)
+        g.line(p.x - 21.0, p.y - 18.0, p.x - 8.0, p.y - 18.0, 0xFFE8B1FF, 4.0)
+        d = d + 60.0
+    for turn in [120.0, 360.0, 600.0, 840.0, 1080.0, 1320.0, 1500.0]:
+        a, b = road(turn - 5.0), road(turn + 5.0)
+        g.line(a.x - b.y + a.y, a.y + b.x - a.x, b.x, b.y, 0xD9AE66FF, 4.0)
+        g.line(a.x + b.y - a.y, a.y - b.x + a.x, b.x, b.y, 0xD9AE66FF, 4.0)
+    g.circle(880.0, 390.0, 38.0, INK)
+    g.circle(880.0, 390.0, 33.0, 0x426C75FF)
+    g.circle(880.0, 390.0, 26.0, INK)
+    g.polygon([880.0,338.0,903.0,373.0,880.0,406.0,857.0,373.0], GOLD)
+    g.polygon([880.0,338.0,880.0,406.0,857.0,373.0], CREAM)
+    g.end()
+    return map.texture()
+
+fn tower(g: Canvas, x: Float, y: Float, tier: Int, color: Int, pulse: Float):
+    g.ellipse(x, y + 15.0, 28.0, 15.0, 0x23534BAA)
+    g.circle(x, y + 5.0, 25.0, INK)
+    g.circle(x, y, 23.0, 0xDAE4CBFF)
+    g.circle(x, y, 19.0, 0x41646AFF)
+    if tier == 0:
+        g.rect(x - 10.0, y - 3.0, 20.0, 6.0, CREAM)
+        g.rect(x - 3.0, y - 10.0, 6.0, 20.0, CREAM)
+        return
+    g.round_rect(x - 15.0, y - 22.0, 30.0, 30.0, 5.0, INK)
+    g.rect(x - 11.0, y - 21.0, 22.0, 25.0, 0x739188FF)
+    g.rect(x - 8.0, y - 14.0, 16.0, 19.0, INK)
+    g.round_rect(x - 21.0, y - 29.0, 42.0, 17.0, 6.0, INK)
+    g.rect(x - 15.0, y - 24.0, 30.0, 5.0, color)
+    g.circle(x, y - 38.0 + pulse, 21.0, color, opacity: 0.28)
+    g.rect(x - 12.0, y - 50.0 + pulse, 24.0, 24.0, INK, rotation: 0.785)
+    g.rect(x - 9.0, y - 47.0 + pulse, 18.0, 18.0, color, rotation: 0.785)
+    g.circle(x - 3.0, y - 42.0 + pulse, 3.0, CREAM)
+    g.text(f"{tier}", x, y - 12.0, 14.0, color, align: Align.Center)
+
+fn berry(g: Canvas, p: Vec2, ratio: Float, t: Float, boss: Bool):
+    x, y = p.x, p.y + 3.0 * sin(t * 10.0 + p.x * 0.04)
+    g.ellipse(x, p.y + 12.0, 17.0, 6.0, 0x8F613B99)
+    g.circle(x, y, 17.0, 0x5C283AFF)
+    g.circle(x, y - 1.0, 14.0, 0xC73855FF)
+    g.ellipse(x, y - 5.0, 13.0, 10.0, 0xFF6464FF)
+    for dx in [-5.0, 5.0]:
+        g.ellipse(x + dx, y - 2.0, 2.5, 4.0, INK)
+        g.line(x + dx, y - 14.0, x + dx * 2.0, y - 22.0, 0x297450FF, 6.0)
+    if boss:
+        g.polygon([x-15.0,y-25.0,x-6.0,y-20.0,x,y-30.0,x+6.0,y-20.0,x+15.0,y-25.0,x+11.0,y-13.0,x-11.0,y-13.0], GOLD)
+    g.round_rect(x - 17.0, y - 38.0, 34.0, 7.0, 3.0, INK)
+    g.rect(x - 15.0, y - 36.0, 30.0 * ratio, 3.0, 0xFF706EFF)
+
+fn main():
+    w = Window.open("青苔哨塔  /  MOSSKEEP", width: 960, height: 540, fps: 60, resizable: false)
+    defer:
+        w.close()
+    g = w.canvas()
+    map = landscape(g)
+    pads = [Vec2(150.0,270.0),Vec2(330.0,210.0),Vec2(330.0,330.0),Vec2(570.0,210.0),Vec2(570.0,330.0),Vec2(810.0,270.0)]
+    colors = [CREAM, 0x38F0E6FF, 0xD692FFFF, GOLD]
+    costs = [50,70,105,0]
+    ranges = [154.0,154.0,172.0,186.0]
+    power = [0.0,1.0,2.0,4.0]
+    health = [0.0,4.0,7.0,11.0,16.0,20.0]
+    speed = [0.0,110.0,118.0,128.0,136.0,145.0]
+    var tiers = [1,0,0,0,0,0]
+    var aim = [-1] * 6
+    var bolts = [Vec2(0.0, 0.0)] * 6
+    var cool = [0.0] * 6
+    var hp = [0.0] * 14
+    var dist = [0.0] * 14
+    var wave, gold, lives, kills = 1, 120, 5, 0
+    var ready, active, won = true, false, false
+    test = smoke()
+    var frame = 0
+    while w.next_frame() and not input.pressed(Key.Escape):
+        frame = frame + 1
+        mouse = input.mouse_pos()
+        tap = input.mouse_pressed(Mouse.Left)
+        var play = input.pressed(Key.Space) or (tap and mouse.y > 480.0 and mouse.x > 715.0) or (test and frame == 3)
+        over = lives == 0 or won
+        if input.pressed(Key.R) or (over and play):
+            wave, gold, lives, kills = 1, 120, 5, 0
+            tiers = [1,0,0,0,0,0]
+            hp = [0.0] * 14
+            fx.clear()
+            ready, active, won = true, false, false
+            play = false
+        count = 4 + 2 * wave
+        if ready and sum(hp) == 0.0:
+            var start = 130.0
+            for i in 0..count:
+                dist[i], hp[i] = start, health[wave]
+                start = start - 68.0
+            hp[count - 1] = 2.0 * health[wave]
+            aim, cool = [-1] * 6, [0.0] * 6
+        if play and not over:
+            ready, active = false, not active
+            sfx.click()
+        var dt = 0.0
+        if active:
+            dt = min(time.dt(), 0.075)
+            if test:
+                dt = 0.12
+        g.sprite(map, 0.0, 0.0)
+        t = time.elapsed()
+        g.circle(880.0, 372.0, 33.0 + sin(t * 4.0) * 5.0, 0xFFED8844)
+        var hint = "点击  +  建塔  50    /    再点升级    /    R 重开"
+        for i in 0..count:
+            if hp[i] <= 0.0:
+                continue
+            dist[i] = dist[i] + dt * speed[wave]
+            if dist[i] >= 1620.0:
+                hp[i], lives = 0.0, max(0, lives - 1)
+                fx.burst(880.0, 390.0, 0xFF735CFF)
+                sfx.hit()
+            elif dist[i] > 8.0:
+                var ratio = hp[i] / health[wave]
+                if i == count - 1:
+                    ratio = ratio * 0.5
+                berry(g, road(dist[i]), ratio, t, i == count - 1)
+        # 每座塔同时只发出一枚追踪弹，优先瞄准队首。
+        for j in 0..6:
+            p = pads[j]
+            x, y = p.x, p.y
+            var tier = tiers[j]
+            hover = hypot(mouse.x - x, mouse.y - y) < 32.0 or (tier > 0 and hypot(mouse.x - x, mouse.y - y + 35.0) < 23.0)
+            if not over and ((not test and hover) or (test and j == 2 and frame < 3)):
+                cost = costs[tier]
+                hint = f"升级需要  {cost}  金币"
+                if tier == 0:
+                    hint = "建造水晶塔    /    50 金币"
+                elif tier == 3:
+                    hint = "已达最高等级"
+                if gold < cost:
+                    hint = f"还差  {cost - gold}  金币"
+                if (tap or test) and gold >= cost and tier < 3:
+                    tier, gold = tier + 1, gold - cost
+                    tiers[j] = tier
+                    fx.burst(x, y, colors[tier])
+                    sfx.powerup()
+                g.circle(x, y, ranges[tier], 0xCCFFEF42)
+                g.circle(x, y, ranges[tier], CREAM, stroke: 2.0)
+            tower(g, x, y, tier, colors[tier], 2.0 * sin(t * 4.0 + x))
+            if tier == 0 or ready:
+                continue
+            cool[j] = cool[j] - dt
+            if active and aim[j] < 0 and cool[j] <= 0.0:
+                for i in 0..count:
+                    q = road(dist[i])
+                    if hp[i] > 0.0 and dist[i] > 28.0 and hypot(q.x - x, q.y - y) <= ranges[tier]:
+                        aim[j], bolts[j], cool[j] = i, Vec2(x, y - 38.0), 0.45
+                        sfx.laser(volume: 0.08)
+                        break
+            k = aim[j]
+            if k < 0:
+                continue
+            if hp[k] <= 0.0:
+                aim[j] = -1
+                continue
+            b, q = bolts[j], road(dist[k])
+            dx, dy = q.x - b.x, q.y - b.y
+            r = hypot(dx, dy)
+            step = dt * 530.0
+            if active and r <= step + 5.0:
+                hp[k], aim[j] = max(0.0, hp[k] - power[tier]), -1
+                if hp[k] <= 0.0:
+                    gold, kills = gold + 15, kills + 1
+                    sfx.explosion(volume: 0.12)
+                    fx.burst(q.x, q.y, 0xFF694CFF, count: 18)
+            else:
+                u = step / max(r, 0.1)
+                bolts[j] = Vec2(b.x + dx * u, b.y + dy * u)
+                g.circle(b.x, b.y, 9.0, INK)
+                g.circle(b.x, b.y, 7.0, colors[tier])
+                g.circle(b.x, b.y, 3.0, CREAM)
+        if active and (lives == 0 or sum(hp) <= 0.0):
+            active = false
+            if lives == 0:
+                sfx.gameover()
+            elif wave == 5:
+                won = true
+                fx.burst(480.0, 244.0, GOLD, count: 90, speed: 440.0, life: 1.4)
+                sfx.powerup()
+            else:
+                wave, ready, gold = wave + 1, true, gold + 35
+                sfx.coin()
+        g.rect(0.0, 0.0, 960.0, 60.0, INK)
+        g.text("青苔哨塔", 28.0, 11.0, 28.0, CREAM)
+        g.text("M O S S K E E P", 162.0, 21.0, 15.0, 0x9CD89AFF)
+        g.text(f"第  {wave}  /  5  波", 401.0, 16.0, 21.0, CREAM)
+        g.circle(629.0, 30.0, 12.0, GOLD)
+        g.circle(629.0, 30.0, 7.0, 0xCE812AFF, stroke: 2.0)
+        g.text(f"金币   {gold}", 650.0, 16.0, 21.0, GOLD)
+        g.circle(797.0, 26.0, 7.0, 0xFF796AFF)
+        g.circle(807.0, 26.0, 7.0, 0xFF796AFF)
+        g.rect(793.5, 23.0, 17.0, 17.0, 0xFF796AFF, rotation: 0.785)
+        g.text(f"生命   {lives}", 825.0, 16.0, 21.0, 0xFF9B89FF)
+        g.rect(0.0, 480.0, 960.0, 60.0, INK)
+        g.text(hint, 28.0, 497.0, 19.0, CREAM)
+        var label = "出击"
+        if active:
+            label = "暂停"
+        elif not ready:
+            label = "继续"
+        if lives == 0 or won:
+            var title = "圣坛失守"
+            if won:
+                title = "守卫成功"
+            g.rect(0.0, 60.0, 960.0, 420.0, 0x0D262A9A)
+            g.round_rect(300.0, 192.0, 360.0, 156.0, 22.0, INK)
+            g.text(title, 480.0, 213.0, 40.0, GOLD, align: Align.Center)
+            g.text(f"抵挡  {wave}  波   /   击败  {kills}  只", 480.0, 285.0, 19.0, CREAM, align: Align.Center)
+            label = "再来一局"
+        fx.draw(g)
+        g.round_rect(715.0, 490.0, 220.0, 40.0, 12.0, GOLD)
+        g.text(f"空格    {label}", 825.0, 496.0, 20.0, INK, align: Align.Center)
+        w.present()
+        if test and frame == 80:
+            assert(tiers[2] == 2 and kills == 6 and gold == 125 and wave == 2)
+            break

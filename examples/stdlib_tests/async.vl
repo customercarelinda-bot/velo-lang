@@ -1,0 +1,14 @@
+import std.async as jobs
+from std.test import assert_eq
+
+fn answer() -> Int:
+    return 42
+
+fn main():
+    let prefix = "Velo"
+    let text = jobs.spawn(lambda () => prefix + " task")
+    let number = jobs.spawn(answer)
+    assert_eq(jobs.join(text), "Velo task")
+    assert_eq(jobs.join(number), 42)
+    jobs.sleep_ms(1)
+    print("std.async ok")

@@ -1,0 +1,75 @@
+@soa
+struct B0:
+    x: B1
+    y: B1
+struct B1:
+    x: B2
+    y: B2
+struct B2:
+    x: B3
+    y: B3
+struct B3:
+    x: B4
+    y: B4
+struct B4:
+    x: B5
+    y: B5
+struct B5:
+    x: B6
+    y: B6
+struct B6:
+    x: B7
+    y: B7
+struct B7:
+    x: B8
+    y: B8
+struct B8:
+    x: B9
+    y: B9
+struct B9:
+    x: B10
+    y: B10
+struct B10:
+    x: B11
+    y: B11
+struct B11:
+    x: B12
+    y: B12
+struct B12:
+    x: B13
+    y: B13
+struct B13:
+    x: B14
+    y: B14
+struct B14:
+    x: B15
+    y: B15
+struct B15:
+    x: B16
+    y: B16
+struct B16:
+    x: B17
+    y: B17
+struct B17:
+    x: B18
+    y: B18
+struct B18:
+    x: B19
+    y: B19
+struct B19:
+    x: B20
+    y: B20
+struct B20:
+    x: B21
+    y: B21
+struct B21:
+    x: B22
+    y: B22
+struct B22:
+    x: B23
+    y: B23
+struct B23:
+    x: B24
+    y: B24
+struct B24:
+    hp: Int

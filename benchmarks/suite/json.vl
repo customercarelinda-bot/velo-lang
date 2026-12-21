@@ -1,0 +1,57 @@
+from std.io import FastScanner
+from std.mem import Arena
+from std.test import assert
+import std.str
+import std.collections
+
+# Decimal fields in the generated JSON schema contain only ASCII digits.
+fn decimal(text: String) -> Int:
+    digits = text.bytes()
+    assert(digits.len() > 0)
+    var value = 0
+    for c in digits:
+        assert(c >= 48 and c <= 57)
+        value = value * 10 + c - 48
+    return value
+
+fn main():
+    sc = FastScanner.stdin()
+    assert(sc.next_string() == "[")
+    let heads: Map[String, Int] = Map.new()
+    rows = Arena.new()
+    var more = true
+    while more:
+        item = sc.next_string()
+        more = item.ends_with(",")
+        var end = item.byte_len()
+        if more:
+            end = end - 1
+        assert(item.starts_with("{\"key\":\"") and item[end - 1:end] == "}")
+        at = item.find("\",\"value\":")
+        assert(at > 8 and end > at + 11)
+        key = item[8:at]
+        value = decimal(item[at + 10:end - 1])
+        row = rows.alloc(2)
+        rows.set(row, value)
+        match heads.get(key):
+            case Some(head):
+                rows.set(row + 1, head)
+            case none:
+                rows.set(row + 1, -1)
+        heads.insert(key, row)
+    assert(sc.next_string() == "]")
+    var checksum = 0
+    for key in heads.keys():
+        assert(key.starts_with("g"))
+        var total = 0
+        match heads.get(key):
+            case Some(head):
+                var row = head
+                while row >= 0:
+                    total = total + rows.get(row)
+                    row = rows.get(row + 1)
+            case none:
+                assert(false)
+        checksum = checksum + total * (1 + decimal(key[1:]))
+    rows.reset()
+    print(checksum)

@@ -1,0 +1,688 @@
+include <backend/pe.vlh>
+
+# PE32+ layout: headers at 0, writable imports at RVA 0x1000, RX code at 0x2000.
+# Code offsets are always relative to the start of .text. All references are
+# RIP-relative. Neither paths, timestamps nor host addresses enter this image.
+fn pe_bytes(mut c: Vec[Int], data: Vec[Int]):
+    var i = 0
+    while i < data.len():
+        c.push(data[i])
+        i = i + 1
+
+fn pe_zeros(mut c: Vec[Int], n: Int):
+    while c.len() < n:
+        c.push(0)
+
+fn pe_store(mut c: Vec[Int], at: Int, value: Int, width: Int):
+    var x = value
+    if x < 0:
+        x = x + 4294967296
+    var i = 0
+    while i < width:
+        c[at + i] = x % 256
+        x = x / 256
+        i = i + 1
+
+fn pe_copy(mut c: Vec[Int], at: Int, data: Vec[Int]):
+    var i = 0
+    while i < data.len():
+        c[at + i] = data[i]
+        i = i + 1
+
+fn pe_import(mut c: Vec[Int], slot: Int, name: Vec[Int]):
+    # Import lookup table and loader-written IAT have identical initial RVAs.
+    let hint = 0x1300 + slot * 40
+    pe_store(c, 0x300 + slot * 8, hint, 4)
+    pe_store(c, 0x400 + slot * 8, hint, 4)
+    pe_copy(c, hint - 0x1000 + 0x202, name)
+
+fn pe_imports(mut c: Vec[Int]):
+    pe_store(c, 0x200, 0x1200, 4)
+    pe_store(c, 0x20c, 0x1050, 4)
+    pe_store(c, 0x210, 0x1100, 4)
+    pe_copy(c, 0x250, [75,69,82,78,69,76,51,50,46,100,108,108])
+    pe_store(c, 0x214, 0x1288, 4)
+    pe_store(c, 0x220, 0x1060, 4)
+    pe_store(c, 0x224, 0x1188, 4)
+    pe_copy(c, 0x260, [83,72,69,76,76,51,50,46,100,108,108])
+    pe_import(c, 0, [69,120,105,116,80,114,111,99,101,115,115])  # ExitProcess
+    pe_import(c, 1, [71,101,116,80,114,111,99,101,115,115,72,101,97,112])  # GetProcessHeap
+    pe_import(c, 2, [72,101,97,112,65,108,108,111,99])  # HeapAlloc
+    pe_import(c, 3, [72,101,97,112,82,101,65,108,108,111,99])  # HeapReAlloc
+    pe_import(c, 4, [71,101,116,83,116,100,72,97,110,100,108,101])  # GetStdHandle
+    pe_import(c, 5, [87,114,105,116,101,70,105,108,101])  # WriteFile
+    pe_import(c, 6, [82,101,97,100,70,105,108,101])  # ReadFile
+    pe_import(c, 7, [71,101,116,67,111,109,109,97,110,100,76,105,110,101,87])  # GetCommandLineW
+    pe_import(c, 8, [87,105,100,101,67,104,97,114,84,111,77,117,108,116,105,66,121,116,101])  # WideCharToMultiByte
+    pe_import(c, 9, [77,117,108,116,105,66,121,116,101,84,111,87,105,100,101,67,104,97,114])  # MultiByteToWideChar
+    pe_import(c, 10, [67,114,101,97,116,101,70,105,108,101,87])  # CreateFileW
+    pe_import(c, 11, [71,101,116,70,105,108,101,83,105,122,101,69,120])  # GetFileSizeEx
+    pe_import(c, 12, [67,108,111,115,101,72,97,110,100,108,101])  # CloseHandle
+    pe_import(c, 13, [71,101,116,70,105,108,101,65,116,116,114,105,98,117,116,101,115,87])  # GetFileAttributesW
+    pe_import(c, 14, [72,101,97,112,70,114,101,101])  # HeapFree
+    pe_import(c, 15, [76,111,99,97,108,70,114,101,101])  # LocalFree
+    # Slot 16 terminates the KERNEL32 import table.
+    pe_import(c, 17, [67,111,109,109,97,110,100,76,105,110,101,84,111,65,114,103,118,87])  # CommandLineToArgvW
+
+fn pe_section(mut c: Vec[Int], at: Int, name: Vec[Int], rva: Int, size: Int, raw: Int, flags: Int):
+    pe_copy(c, at, name)
+    pe_store(c, at + 8, size, 4)
+    pe_store(c, at + 12, rva, 4)
+    pe_store(c, at + 16, size, 4)
+    pe_store(c, at + 20, raw, 4)
+    pe_store(c, at + 36, flags, 4)
+
+fn pe_headers(mut c: Vec[Int], entry: Int):
+    let size = c.len() - 0x1200
+    let pages = (size + 4095) / 4096
+    pe_copy(c, 0, [77,90])
+    pe_store(c, 0x3c, 0x80, 4)
+    pe_copy(c, 0x80, [80,69,0,0,0x64,0x86,2,0])
+    pe_store(c, 0x94, 240, 2)
+    pe_store(c, 0x96, 0x22, 2)
+    let h = 0x98
+    pe_store(c, h, 0x20b, 2)
+    pe_store(c, h + 4, size, 4)
+    pe_store(c, h + 8, 4096, 4)
+    pe_store(c, h + 16, 0x2000 + entry, 4)
+    pe_store(c, h + 20, 0x2000, 4)
+    pe_store(c, h + 24, 0x140000000, 8)
+    pe_store(c, h + 32, 4096, 4)
+    pe_store(c, h + 36, 512, 4)
+    pe_store(c, h + 40, 6, 2)
+    pe_store(c, h + 48, 6, 2)
+    pe_store(c, h + 56, 0x2000 + pages * 4096, 4)
+    pe_store(c, h + 60, 512, 4)
+    pe_store(c, h + 68, 3, 2)
+    pe_store(c, h + 70, 0x8160, 2)
+    pe_store(c, h + 72, 67108864, 8)
+    pe_store(c, h + 80, 1048576, 8)
+    pe_store(c, h + 88, 1048576, 8)
+    pe_store(c, h + 96, 4096, 8)
+    pe_store(c, h + 108, 16, 4)
+    pe_store(c, h + 120, 0x1000, 4)
+    pe_store(c, h + 124, 60, 4)
+    # ASLR needs a valid relocation directory. Its two ABSOLUTE entries
+    # require no fixups since all references in the program are relative.
+    pe_store(c, h + 152, 0x10e0, 4)
+    pe_store(c, h + 156, 12, 4)
+    pe_store(c, 0x2e0, 0x2000, 4)
+    pe_store(c, 0x2e4, 12, 4)
+    pe_store(c, h + 208, 0x1100, 4)
+    pe_store(c, h + 212, 152, 4)
+    pe_section(c, 0x188, [46,105,100,97,116,97], 0x1000, 4096, 512, 0xc0000040)
+    pe_section(c, 0x1b0, [46,116,101,120,116], 0x2000, size, 0x1200, 0x60000020)
+    pe_imports(c)
+
+fn pe_rel(mut c: Vec[Int], dst: Int):
+    let n = c.len()
+    pe_zeros(c, n + 4)
+    pe_store(c, n, dst - n - 4, 4)
+
+fn pe_call(mut c: Vec[Int], dst: Int):
+    c.push(0xe8)
+    pe_rel(c, dst)
+
+fn pe_api(mut c: Vec[Int], mut refs: Vec[Int], slot: Int):
+    c.push(0xff)
+    c.push(0x15)
+    refs.push(c.len())
+    refs.push(slot)
+    pe_rel(c, 0x1100 + slot * 8 - 0x2000)
+
+fn pe_branch(mut c: Vec[Int], cond: Int) -> Int:
+    if cond == 0:
+        c.push(0xe9)
+    else:
+        c.push(0x0f)
+        c.push(cond)
+    let at = c.len()
+    pe_zeros(c, at + 4)
+    return at
+
+fn pe_link(mut c: Vec[Int], at: Int):
+    let dst = c.len()
+    pe_store(c, at, dst - at - 4, 4)
+
+fn pe_jump(mut c: Vec[Int], cond: Int, dst: Int):
+    let at = pe_branch(c, cond)
+    pe_store(c, at, dst - at - 4, 4)
+
+fn pe_image(code: Vec[Int], main_pos: Int) -> Vec[Int]:
+    var c = Vec[Int].new()
+    pe_zeros(c, 0x1200)
+    pe_bytes(c, code)
+    # Windows x64 process entry: align stack and reserve shadow space.
+    pe_bytes(c, [0x48,0x83,0xec,40])
+    pe_call(c, 0x1200 + main_pos)
+    pe_bytes(c, [0x31,0xc9,0xff,0x15])
+    pe_rel(c, 0x1200 + 0x1100 - 0x2000)
+    pe_bytes(c, [0x0f,0x0b])
+    let aligned = (c.len() + 511) / 512 * 512
+    pe_zeros(c, aligned)
+    pe_headers(c, code.len())
+    return c
+
+# Internal helpers use RCX, RDX, R8 for their first three arguments.
+# Public Velo routines receive slots at [rbp+16], [rbp+24], ...
+# 112 bytes cover Win64 shadow space, arguments 5..8 and local scratch.
+fn pe_enter(mut c: Vec[Int]):
+    pe_bytes(c, [0x55,0x48,0x89,0xe5,0x53,0x41,0x54,0x41,0x55,0x41,0x56])
+    pe_bytes(c, [0x48,0x83,0xec,112])
+
+fn pe_leave(mut c: Vec[Int]):
+    pe_bytes(c, [0x48,0x83,0xc4,112,0x41,0x5e,0x41,0x5d,0x41,0x5c,0x5b,0x5d,0xc3])
+
+fn pe_fatal(mut c: Vec[Int], mut refs: Vec[Int], status: Int) -> Int:
+    let start = c.len()
+    pe_bytes(c, [0xb9,status,0,0,0,0x48,0x83,0xe4,0xf0,0x48,0x83,0xec,32])
+    pe_api(c, refs, 0)
+    pe_bytes(c, [0x0f,0x0b])
+    return start
+
+# RCX = number of bytes. HeapAlloc never changes a live vector handle.
+fn pe_alloc(mut c: Vec[Int], mut refs: Vec[Int], oom: Int) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb])
+    pe_api(c, refs, 1)
+    pe_bytes(c, [0x48,0x89,0xc1,0x31,0xd2,0x49,0x89,0xd8])
+    pe_api(c, refs, 2)
+    pe_bytes(c, [0x48,0x85,0xc0])
+    pe_jump(c, 0x84, oom)
+    pe_leave(c)
+    return start
+
+fn pe_free(mut c: Vec[Int], mut refs: Vec[Int]) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb])
+    pe_api(c, refs, 1)
+    pe_bytes(c, [0x48,0x89,0xc1,0x31,0xd2,0x49,0x89,0xd8])
+    pe_api(c, refs, 14)
+    pe_leave(c)
+    return start
+
+# A stable Vec handle is three 64-bit words: data, length, capacity.
+# Slots hold i64 values or nested handles. RCX is the initial capacity.
+fn pe_reserve(mut c: Vec[Int], alloc: Int) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x49,0x89,0xcc,0xb9,24,0,0,0])
+    pe_call(c, alloc)
+    pe_bytes(c, [0x48,0x89,0xc3,0x31,0xc0,0x48,0x89,0x43,8,0x4c,0x89,0x63,16])
+    pe_bytes(c, [0x4a,0x8d,0x0c,0xe5,0,0,0,0])
+    pe_call(c, alloc)
+    pe_bytes(c, [0x48,0x89,3,0x48,0x89,0xd8])
+    pe_leave(c)
+    return start
+
+fn pe_vectors(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], reserve: Int, bounds: Int, oom: Int):
+    # 0. Vec.new: tail call reserve(8).
+    offsets.push(c.len())
+    pe_bytes(c, [0xb9,8,0,0,0])
+    pe_jump(c, 0, reserve)
+
+    # 1. Vec.push: the normal case is an in-place store with no call.
+    offsets.push(c.len())
+    let retry = c.len()
+    pe_bytes(c, [0x48,0x8b,0x4c,0x24,8,0x48,0x8b,0x51,8,0x48,0x3b,0x51,16])
+    let grow = pe_branch(c, 0x83)
+    pe_bytes(c, [0x48,0x8b,1,0x4c,0x8b,0x44,0x24,16,0x4c,0x89,4,0xd0])
+    pe_bytes(c, [0x48,0xff,0x41,8,0x31,0xc0,0xc3])
+    pe_link(c, grow)
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb])
+    pe_api(c, refs, 1)
+    pe_bytes(c, [0x48,0x89,0xc1,0x31,0xd2,0x4c,0x8b,3,0x4c,0x8b,0x4b,16])
+    pe_bytes(c, [0x49,0xc1,0xe1,4])
+    pe_api(c, refs, 3)
+    pe_bytes(c, [0x48,0x85,0xc0])
+    pe_jump(c, 0x84, oom)
+    pe_bytes(c, [0x48,0x89,3,0x48,0xd1,0x63,16])
+    pe_bytes(c, [0x48,0x83,0xc4,112,0x41,0x5e,0x41,0x5d,0x41,0x5c,0x5b,0x5d])
+    pe_jump(c, 0, retry)
+
+    # 2. Vec.len
+    offsets.push(c.len())
+    pe_bytes(c, [0x48,0x8b,0x44,0x24,8,0x48,0x8b,0x40,8,0xc3])
+
+    # 3,4. Unsigned compare rejects both negative and too-large indices.
+    var op = 3
+    while op <= 4:
+        offsets.push(c.len())
+        pe_bytes(c, [0x48,0x8b,0x4c,0x24,8,0x48,0x8b,0x54,0x24,16,0x48,0x3b,0x51,8])
+        pe_jump(c, 0x83, bounds)
+        pe_bytes(c, [0x48,0x8b,9])
+        if op == 3:
+            pe_bytes(c, [0x48,0x8b,4,0xd1,0xc3])
+        else:
+            pe_bytes(c, [0x48,0x8b,0x44,0x24,24,0x48,0x89,4,0xd1,0x31,0xc0,0xc3])
+        op = op + 1
+
+# Copy an unpacked vector of byte values to a NUL-terminated temporary.
+# RCX = vector. Caller releases the result with pe_free.
+fn pe_pack(mut c: Vec[Int], alloc: Int) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb,0x48,0x8b,0x49,8,0x48,0xff,0xc1])
+    pe_call(c, alloc)
+    pe_bytes(c, [0x48,0x8b,0x13,0x48,0x8b,0x4b,8,0xc6,4,8,0,0x48,0x85,0xc9])
+    let empty = pe_branch(c, 0x84)
+    let top = c.len()
+    pe_bytes(c, [0x48,0xff,0xc9,0x44,0x8a,4,0xca,0x44,0x88,4,8,0x48,0x85,0xc9])
+    pe_jump(c, 0x85, top)
+    pe_link(c, empty)
+    pe_leave(c)
+    return start
+
+# Expand bytes backwards into the same vector storage, without an extra copy.
+# RCX = vector, EDX = count.
+fn pe_expand(mut c: Vec[Int]) -> Int:
+    let start = c.len()
+    pe_bytes(c, [0x48,0x89,0xc8,0x48,0x89,0x51,8,0x48,0x8b,9,0x48,0x85,0xd2])
+    let empty = pe_branch(c, 0x84)
+    let top = c.len()
+    pe_bytes(c, [0x48,0xff,0xca,0x44,0x0f,0xb6,4,0x11,0x4c,0x89,4,0xd1,0x48,0x85,0xd2])
+    pe_jump(c, 0x85, top)
+    pe_link(c, empty)
+    c.push(0xc3)
+    return start
+
+# Write the raw buffer RCX of length RDX to stdout, supporting pipes as well
+# as consoles. No CRT or per-digit system calls.
+fn pe_stdout(mut c: Vec[Int], mut refs: Vec[Int]) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb,0x49,0x89,0xd4,0xb9,0xf5,0xff,0xff,0xff])
+    pe_api(c, refs, 4)
+    pe_bytes(c, [0x48,0x89,0xc1,0x48,0x89,0xda,0x4d,0x89,0xe0])
+    pe_bytes(c, [0x4c,0x8d,0x4c,0x24,64,0x48,0xc7,0x44,0x24,32,0,0,0,0])
+    pe_api(c, refs, 5)
+    pe_leave(c)
+    return start
+
+fn pe_print(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], pack: Int, free_buf: Int):
+    let out = pe_stdout(c, refs)
+    # 5. Format the magnitude with unsigned DIV so INT64_MIN works too.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x8b,0x45,16,0x48,0x8d,0x4c,0x24,95,0xc6,1,10])
+    pe_bytes(c, [0x41,0xb8,10,0,0,0,0x48,0x85,0xc0])
+    let positive = pe_branch(c, 0x89)
+    pe_bytes(c, [0x48,0xf7,0xd8])
+    pe_link(c, positive)
+    let digit = c.len()
+    pe_bytes(c, [0x31,0xd2,0x49,0xf7,0xf0,0x80,0xc2,48,0x48,0xff,0xc9,0x88,0x11])
+    pe_bytes(c, [0x48,0x85,0xc0])
+    pe_jump(c, 0x85, digit)
+    pe_bytes(c, [0x48,0x83,0x7d,16,0])
+    let done = pe_branch(c, 0x89)
+    pe_bytes(c, [0x48,0xff,0xc9,0xc6,1,45])
+    pe_link(c, done)
+    pe_bytes(c, [0x48,0x8d,0x54,0x24,96,0x48,0x29,0xca])
+    pe_call(c, out)
+    pe_bytes(c, [0x31,0xc0])
+    pe_leave(c)
+
+    # 6. Print a UTF-8 byte vector and LF.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x8b,0x4d,16,0x4c,0x8b,0x61,8])
+    pe_call(c, pack)
+    pe_bytes(c, [0x48,0x89,0xc3,0x42,0xc6,4,0x20,10,0x48,0x89,0xc1,0x49,0x8d,0x54,0x24,1])
+    pe_call(c, out)
+    pe_bytes(c, [0x48,0x89,0xd9])
+    pe_call(c, free_buf)
+    pe_bytes(c, [0x31,0xc0])
+    pe_leave(c)
+
+fn pe_arg_convert(mut c: Vec[Int], mut refs: Vec[Int], error: Int):
+    # WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, buf, size, NULL, NULL).
+    pe_bytes(c, [0xb9,0xe9,0xfd,0,0,0x31,0xd2,0x4e,0x8b,4,0xeb,0x41,0xb9,255,255,255,255])
+    pe_bytes(c, [0x48,0x89,0x54,0x24,48,0x48,0x89,0x54,0x24,56])
+    pe_api(c, refs, 8)
+    pe_bytes(c, [0x85,0xc0])
+    pe_jump(c, 0x84, error)
+
+fn pe_args(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], reserve: Int, expand: Int, error: Int):
+    # 7. Follow Windows quoting and backslash rules. Convert every argument
+    # separately, excluding the executable name and its terminating NUL.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_api(c, refs, 7)
+    pe_bytes(c, [0x48,0x89,0xc1,0x48,0x8d,0x54,0x24,64])
+    pe_api(c, refs, 17)
+    pe_bytes(c, [0x48,0x85,0xc0])
+    pe_jump(c, 0x84, error)
+    pe_bytes(c, [0x48,0x89,0xc3,0x8b,0x4c,0x24,64])
+    pe_call(c, reserve)
+    pe_bytes(c, [0x49,0x89,0xc4,0x41,0xbd,1,0,0,0])
+    let top = c.len()
+    pe_bytes(c, [0x44,0x3b,0x6c,0x24,64])
+    let done = pe_branch(c, 0x83)
+    pe_bytes(c, [0x31,0xc0,0x48,0x89,0x44,0x24,32,0x48,0x89,0x44,0x24,40])
+    pe_arg_convert(c, refs, error)
+    pe_bytes(c, [0x89,0xc1])
+    pe_call(c, reserve)
+    pe_bytes(c, [0x49,0x89,0xc6,0x48,0x8b,8,0x48,0x89,0x4c,0x24,32])
+    pe_bytes(c, [0x48,0x8b,0x48,16,0x48,0x89,0x4c,0x24,40])
+    pe_arg_convert(c, refs, error)
+    pe_bytes(c, [0x4c,0x89,0xf1,0x8d,0x50,0xff])
+    pe_call(c, expand)
+    pe_bytes(c, [0x4c,0x89,0x24,0x24,0x48,0x89,0x44,0x24,8])
+    pe_call(c, offsets[1])
+    pe_bytes(c, [0x49,0xff,0xc5])
+    pe_jump(c, 0, top)
+    pe_link(c, done)
+    pe_bytes(c, [0x48,0x89,0xd9])
+    pe_api(c, refs, 15)
+    pe_bytes(c, [0x4c,0x89,0xe0])
+    pe_leave(c)
+
+# Convert UTF-8 filenames (including non-ASCII project directories) to
+# UTF-16. MB_ERR_INVALID_CHARS rejects malformed paths before opening.
+fn pe_path(mut c: Vec[Int], mut refs: Vec[Int], alloc: Int, pack: Int, free_buf: Int, error: Int) -> Int:
+    let start = c.len()
+    pe_enter(c)
+    pe_bytes(c, [0x4c,0x8b,0x61,8,0x49,0xff,0xc4])
+    pe_call(c, pack)
+    pe_bytes(c, [0x48,0x89,0xc3,0x4b,0x8d,0x0c,0x24])
+    pe_call(c, alloc)
+    pe_bytes(c, [0x49,0x89,0xc5,0x48,0x89,0x44,0x24,32,0x4c,0x89,0x64,0x24,40])
+    pe_bytes(c, [0xb9,0xe9,0xfd,0,0,0xba,8,0,0,0,0x49,0x89,0xd8,0x45,0x89,0xe1])
+    pe_api(c, refs, 9)
+    pe_bytes(c, [0x85,0xc0])
+    pe_jump(c, 0x84, error)
+    pe_bytes(c, [0x48,0x89,0xd9])
+    pe_call(c, free_buf)
+    pe_bytes(c, [0x4c,0x89,0xe8])
+    pe_leave(c)
+    return start
+
+# Open the path at [rbp+16], then free its temporary UTF-16 representation.
+# RBX receives the file handle. Return the location of the error jump.
+fn pe_open(mut c: Vec[Int], mut refs: Vec[Int], path: Int, free_buf: Int, writing: Bool) -> Int:
+    pe_bytes(c, [0x48,0x8b,0x4d,16])
+    pe_call(c, path)
+    pe_bytes(c, [0x49,0x89,0xc6,0x48,0x89,0xc1,0x45,0x31,0xc9])
+    if writing:
+        pe_bytes(c, [0xba,0,0,0,0x40,0x41,0xb8,1,0,0,0,0xb8,2,0,0,0])
+    else:
+        pe_bytes(c, [0xba,0,0,0,0x80,0x41,0xb8,7,0,0,0,0xb8,3,0,0,0])
+    pe_bytes(c, [0x48,0x89,0x44,0x24,32,0x48,0xc7,0x44,0x24,40,128,0,0,0])
+    pe_bytes(c, [0x4c,0x89,0x4c,0x24,48])
+    pe_api(c, refs, 10)
+    pe_bytes(c, [0x48,0x89,0xc3,0x4c,0x89,0xf1])
+    pe_call(c, free_buf)
+    pe_bytes(c, [0x48,0x83,0xfb,0xff])
+    return pe_branch(c, 0x84)
+
+fn pe_io_call(mut c: Vec[Int], mut refs: Vec[Int], slot: Int):
+    # ReadFile/WriteFile: RBX handle, RDX data, R8D length.
+    pe_bytes(c, [0x48,0x89,0xd9,0x4c,0x8d,0x4c,0x24,72,0x48,0xc7,0x44,0x24,32,0,0,0,0])
+    pe_api(c, refs, slot)
+    pe_bytes(c, [0x48,0x89,0xd9])
+
+fn pe_read(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], path: Int, free_buf: Int, reserve: Int, expand: Int):
+    # 8. Read the complete source into the same allocation used by its Vec.
+    # Guard the Win32 DWORD count and return empty on any file error.
+    offsets.push(c.len())
+    pe_enter(c)
+    let missing = pe_open(c, refs, path, free_buf, false)
+    pe_bytes(c, [0x48,0x89,0xd9,0x48,0x8d,0x54,0x24,64])
+    pe_api(c, refs, 11)
+    pe_bytes(c, [0x85,0xc0])
+    let invalid = pe_branch(c, 0x84)
+    pe_bytes(c, [0x48,0x8b,0x4c,0x24,64,0x48,0x81,0xf9,255,255,255,127])
+    let huge = pe_branch(c, 0x87)
+    pe_bytes(c, [0x48,0x85,0xc9])
+    let empty = pe_branch(c, 0x84)
+    pe_call(c, reserve)
+    pe_bytes(c, [0x49,0x89,0xc4,0x48,0x8b,16,0x44,0x8b,0x44,0x24,64])
+    pe_io_call(c, refs, 6)
+    pe_bytes(c, [0x85,0xc0])
+    let failed = pe_branch(c, 0x84)
+    pe_api(c, refs, 12)
+    pe_bytes(c, [0x4c,0x89,0xe1,0x8b,0x54,0x24,72])
+    pe_call(c, expand)
+    pe_leave(c)
+    pe_link(c, invalid)
+    pe_link(c, huge)
+    pe_link(c, empty)
+    pe_link(c, failed)
+    pe_bytes(c, [0x48,0x89,0xd9])
+    pe_api(c, refs, 12)
+    pe_link(c, missing)
+    pe_call(c, offsets[0])
+    pe_leave(c)
+
+fn pe_write(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], path: Int, pack: Int, free_buf: Int):
+    # 9. Return zero only for a full write and successful CloseHandle.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x8b,0x45,24,0x4c,0x8b,0x60,8,0x49,0x81,0xfc,255,255,255,127])
+    let huge = pe_branch(c, 0x87)
+    let missing = pe_open(c, refs, path, free_buf, true)
+    pe_bytes(c, [0x48,0x8b,0x4d,24])
+    pe_call(c, pack)
+    pe_bytes(c, [0x49,0x89,0xc5,0x48,0x89,0xc2,0x4d,0x89,0xe0])
+    pe_io_call(c, refs, 5)
+    pe_bytes(c, [0x41,0x89,0xc6])
+    pe_api(c, refs, 12)
+    pe_bytes(c, [0x41,0x21,0xc6,0x4c,0x89,0xe9])
+    pe_call(c, free_buf)
+    pe_bytes(c, [0x45,0x85,0xf6])
+    let failed = pe_branch(c, 0x84)
+    pe_bytes(c, [0x31,0xc0,0x44,0x3b,0x64,0x24,72,0x0f,0x95,0xc0])
+    let done = pe_branch(c, 0)
+    pe_link(c, huge)
+    pe_link(c, missing)
+    pe_link(c, failed)
+    pe_bytes(c, [0xb8,1,0,0,0])
+    pe_link(c, done)
+    pe_leave(c)
+
+    # 10. ExitProcess
+    offsets.push(c.len())
+    pe_bytes(c, [0x8b,0x4c,0x24,8,0x48,0x83,0xec,40])
+    pe_api(c, refs, 0)
+    pe_bytes(c, [0x0f,0x0b])
+
+fn pe_dir(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int], path: Int, free_buf: Int):
+    # 12. A missing path returns INVALID_FILE_ATTRIBUTES, never a directory.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x8b,0x4d,16])
+    pe_call(c, path)
+    pe_bytes(c, [0x48,0x89,0xc3,0x48,0x89,0xc1])
+    pe_api(c, refs, 13)
+    pe_bytes(c, [0x41,0x89,0xc4,0x48,0x89,0xd9])
+    pe_call(c, free_buf)
+    pe_bytes(c, [0x31,0xc0,0x41,0x83,0xfc,0xff])
+    let missing = pe_branch(c, 0x84)
+    pe_bytes(c, [0x41,0xf6,0xc4,16,0x0f,0x95,0xc0])
+    pe_link(c, missing)
+    pe_leave(c)
+
+# One buffered stdin cursor in the writable half-page at RVA 0x1800.
+# Fields: u32 cursor, u32 valid, HANDLE stdin, 2032 bytes of input.
+fn pe_getc(mut c: Vec[Int], mut refs: Vec[Int]) -> Int:
+    let start = c.len()
+    pe_bytes(c, [0x48,0x8d,0x0d])
+    # The unused import terminator, slot 16, represents the input buffer.
+    refs.push(c.len())
+    refs.push(16)
+    pe_rel(c, 0x1800 - 0x2000)
+    pe_bytes(c, [0x8b,1,0x3b,0x41,4])
+    let refill = pe_branch(c, 0x83)
+    pe_bytes(c, [0xff,1,0x0f,0xb6,0x44,1,16,0xc3])
+    pe_link(c, refill)
+    pe_enter(c)
+    pe_bytes(c, [0x48,0x89,0xcb,0x48,0x83,0x7b,8,0])
+    let opened = pe_branch(c, 0x85)
+    pe_bytes(c, [0xb9,0xf6,255,255,255])
+    pe_api(c, refs, 4)
+    pe_bytes(c, [0x48,0x89,0x43,8])
+    pe_link(c, opened)
+    pe_bytes(c, [0x48,0x8b,0x4b,8,0x48,0x8d,0x53,16,0x41,0xb8,0xf0,7,0,0])
+    pe_bytes(c, [0x4c,0x8d,0x4b,4,0x48,0xc7,0x44,0x24,32,0,0,0,0])
+    pe_api(c, refs, 6)
+    pe_bytes(c, [0x85,0xc0])
+    let failed = pe_branch(c, 0x84)
+    pe_bytes(c, [0x83,0x7b,4,0])
+    let empty = pe_branch(c, 0x84)
+    pe_bytes(c, [0xc7,3,1,0,0,0,0x0f,0xb6,0x43,16])
+    pe_leave(c)
+    pe_link(c, failed)
+    pe_link(c, empty)
+    pe_bytes(c, [0xb8,255,255,255,255])
+    pe_leave(c)
+    return start
+
+fn pe_input(mut c: Vec[Int], mut refs: Vec[Int], mut offsets: Vec[Int]):
+    let get_byte = pe_getc(c, refs)
+    # 11. Parse an ASCII integer with optional sign. End of input returns 0.
+    offsets.push(c.len())
+    pe_enter(c)
+    pe_bytes(c, [0x31,0xdb,0x45,0x31,0xe4])
+    let skip = c.len()
+    pe_call(c, get_byte)
+    pe_bytes(c, [0x85,0xc0])
+    let eof = pe_branch(c, 0x88)
+    pe_bytes(c, [0x83,0xf8,45])
+    let minus = pe_branch(c, 0x84)
+    pe_bytes(c, [0x83,0xf8,48])
+    pe_jump(c, 0x82, skip)
+    pe_bytes(c, [0x83,0xf8,57])
+    pe_jump(c, 0x87, skip)
+    let first = pe_branch(c, 0)
+    pe_link(c, minus)
+    pe_bytes(c, [0x41,0xbc,1,0,0,0])
+    let next_char = c.len()
+    pe_call(c, get_byte)
+    pe_link(c, first)
+    pe_bytes(c, [0x83,0xe8,48,0x83,0xf8,9])
+    let end_num = pe_branch(c, 0x87)
+    pe_bytes(c, [0x48,0x6b,0xdb,10,0x48,0x01,0xc3])
+    pe_jump(c, 0, next_char)
+    pe_link(c, end_num)
+    pe_link(c, eof)
+    pe_bytes(c, [0x48,0x89,0xd8,0x48,0xf7,0xd8,0x45,0x85,0xe4,0x48,0x0f,0x44,0xc3])
+    pe_leave(c)
+
+fn pe_emit_runtime(mut code: Vec[Int], mut offsets: Vec[Int], mut refs: Vec[Int]):
+    let bounds = pe_fatal(code, refs, 101)
+    let oom = pe_fatal(code, refs, 102)
+    let encoding = pe_fatal(code, refs, 103)
+    let alloc = pe_alloc(code, refs, oom)
+    let free_buf = pe_free(code, refs)
+    let reserve = pe_reserve(code, alloc)
+    let pack = pe_pack(code, alloc)
+    let expand = pe_expand(code)
+    pe_vectors(code, refs, offsets, reserve, bounds, oom)
+    pe_print(code, refs, offsets, pack, free_buf)
+    pe_args(code, refs, offsets, reserve, expand, encoding)
+    let path = pe_path(code, refs, alloc, pack, free_buf, encoding)
+    pe_read(code, refs, offsets, path, free_buf, reserve, expand)
+    pe_write(code, refs, offsets, path, pack, free_buf)
+    pe_input(code, refs, offsets)
+    pe_dir(code, refs, offsets, path, free_buf)
+
+fn pe_runtime(mut code: Vec[Int], mut offsets: Vec[Int]):
+    var refs = Vec[Int].new()
+    pe_emit_runtime(code, offsets, refs)
+
+# AMD64 COFF object. Symbol numbers 0..17 are the import slots; slot 16 is
+# local uninitialized storage. All other code references are section-relative
+# internal calls/branches and keep their distances when .text is moved.
+fn pe_symbols(mut obj: Vec[Int], at: Int, entry: Int, main_func: Int):
+    var names = Vec[Int].new()
+    pe_zeros(names, 2048)
+    pe_imports(names)
+    let strings = at + 20 * 18
+    pe_zeros(obj, strings + 4)
+    var slot = 0
+    while slot < 18:
+        let sym = at + slot * 18
+        if slot == 16:
+            pe_copy(obj, sym, [115,116,100,105,110,98,117,102])
+            pe_store(obj, sym + 12, 2, 2)
+            obj[sym + 16] = 3
+        else:
+            let name_index = obj.len() - strings
+            pe_store(obj, sym + 4, name_index, 4)
+            obj[sym + 16] = 2
+            pe_bytes(obj, [95,95,105,109,112,95])
+            var j = 0x502 + slot * 40
+            while names[j] != 0:
+                obj.push(names[j])
+                j = j + 1
+            obj.push(0)
+        slot = slot + 1
+
+    # The standard entry terminates via ExitProcess. The regular main
+    # wrapper simply returns zero to a caller supplying its own startup.
+    let startup = at + 18 * 18
+    let main_sym = startup + 18
+    let entry_name = obj.len() - strings
+    pe_store(obj, startup + 4, entry_name, 4)
+    pe_bytes(obj, [109,97,105,110,67,82,84,83,116,97,114,116,117,112,0])
+    pe_store(obj, startup + 8, entry, 4)
+    pe_copy(obj, startup + 12, [1,0,32,0,2])
+    pe_copy(obj, main_sym, [109,97,105,110])
+    pe_store(obj, main_sym + 8, main_func, 4)
+    pe_copy(obj, main_sym + 12, [1,0,32,0,2])
+    let size = obj.len() - strings
+    pe_store(obj, strings, size, 4)
+
+fn pe_object(code: Vec[Int], main_pos: Int) -> Vec[Int]:
+    # Replay the deterministic runtime emitter to recover each external
+    # relocation from its origin. Never search arbitrary user code for opcodes.
+    var refs = Vec[Int].new()
+    var offsets = Vec[Int].new()
+    var scratch = Vec[Int].new()
+    pe_emit_runtime(scratch, offsets, refs)
+    var text = Vec[Int].new()
+    pe_bytes(text, code)
+    let entry = text.len()
+    pe_bytes(text, [0x48,0x83,0xec,40])
+    pe_call(text, main_pos)
+    pe_bytes(text, [0x31,0xc9])
+    pe_api(text, refs, 0)
+    pe_bytes(text, [0x0f,0x0b])
+    let main_func = text.len()
+    pe_bytes(text, [0x48,0x83,0xec,40])
+    pe_call(text, main_pos)
+    pe_bytes(text, [0x31,0xc0,0x48,0x83,0xc4,40,0xc3])
+
+    var obj = Vec[Int].new()
+    let reloc = 112 + text.len()
+    let count = refs.len() / 2
+    let symbols = reloc + count * 10
+    pe_zeros(obj, 112)
+    pe_copy(obj, 0, [0x64,0x86,2,0])
+    pe_store(obj, 8, symbols, 4)
+    pe_store(obj, 12, 20, 4)
+    pe_copy(obj, 20, [46,116,101,120,116])
+    pe_store(obj, 36, text.len(), 4)
+    pe_store(obj, 40, 112, 4)
+    pe_store(obj, 44, reloc, 4)
+    pe_store(obj, 52, count, 2)
+    pe_store(obj, 56, 0x60500020, 4)
+    pe_copy(obj, 60, [46,98,115,115])
+    pe_store(obj, 76, 2048, 4)
+    pe_store(obj, 96, 0xc0500080, 4)
+    pe_bytes(obj, text)
+    pe_zeros(obj, symbols)
+    var i = 0
+    while i < count:
+        let site = refs[2 * i]
+        let symbol = refs[2 * i + 1]
+        pe_store(obj, 112 + site, 0, 4)
+        pe_store(obj, reloc + i * 10, site, 4)
+        pe_store(obj, reloc + i * 10 + 4, symbol, 4)
+        pe_store(obj, reloc + i * 10 + 8, 4, 2)
+        i = i + 1
+    pe_symbols(obj, symbols, entry, main_func)
+    return obj

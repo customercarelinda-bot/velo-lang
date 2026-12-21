@@ -1,0 +1,4 @@
+### The public declaration and the body are available to both front ends.
+@inline
+fn double(x: Int) -> Int:
+    return x * 2

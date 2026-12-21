@@ -1,0 +1,13 @@
+### Allocate in the module's linear memory. Result is a byte offset, never a host pointer.
+@extern("velo_std_wasm_alloc")
+pub fn alloc(bytes: Int) -> Int
+
+### Number of allocated 64 KiB pages in the linear memory.
+@extern("velo_std_wasm_memory_pages")
+pub fn memory_pages() -> Int
+
+pub fn println[T](value: T) -> Unit where T: Display:
+    print(value)
+
+pub fn scanner() -> std.io.FastScanner:
+    return std.io.FastScanner.new()

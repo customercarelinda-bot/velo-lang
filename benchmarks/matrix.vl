@@ -1,0 +1,103 @@
+from std.test import assert
+from std.time import monotonic_ns
+
+const N: Int = 500
+
+### Every entry is a non-zero odd multiple of 1/256 in (-1, 1).
+fn generate(seed: Int, count: Int) -> Vec[f64]:
+    let table: Vec[f64] = Vec.new()
+    var next = -255.0 / 256.0
+    while table.len() < 256:
+        table.push(next)
+        next = next + 2.0 / 256.0
+    let values: Vec[f64] = Vec.new()
+    var state = seed
+    while values.len() < count:
+        state = state * 48271 % 2147483647
+        values.push(table[state % 256])
+    return values
+
+### Include the transpose in the timed region. Both dot-product inputs are contiguous.
+fn multiply(a: Vec[f64], b: Vec[f64]) -> Vec[f64]:
+    let bt: Vec[f64] = Vec.new()
+    var c: Vec[f64] = Vec.new()
+    var j = 0
+    while j < N:
+        var k = 0
+        while k < N:
+            bt.push(b[k * N + j])
+            c.push(0.0)
+            k = k + 1
+        j = j + 1
+
+    # One 2 x 2 output tile per inner loop, with four independent accumulators.
+    var i = 0
+    while i < N:
+        j = 0
+        while j < N:
+            var s00 = 0.0
+            var s01 = 0.0
+            var s10 = 0.0
+            var s11 = 0.0
+            var p = i * N
+            var q = j * N
+            let end = p + N
+            while p < end:
+                let a0 = a[p]
+                let a1 = a[p + N]
+                let b0 = bt[q]
+                let b1 = bt[q + N]
+                s00 = s00 + a0 * b0
+                s01 = s01 + a0 * b1
+                s10 = s10 + a1 * b0
+                s11 = s11 + a1 * b1
+                p = p + 1
+                q = q + 1
+            let at = i * N + j
+            c[at] = s00
+            c[at + 1] = s01
+            c[at + N] = s10
+            c[at + N + 1] = s11
+            j = j + 2
+        i = i + 2
+    return c
+
+fn project(m: Vec[f64], x: Vec[f64]) -> Vec[f64]:
+    let y: Vec[f64] = Vec.new()
+    var row = 0
+    while row < N:
+        var acc = 0.0
+        var col = 0
+        while col < N:
+            acc = acc + m[row * N + col] * x[col]
+            col = col + 1
+        y.push(acc)
+        row = row + 1
+    return y
+
+### Dyadic values and the bounds on sums allow exact binary64 comparisons.
+fn verify(a: Vec[f64], b: Vec[f64], c: Vec[f64], seed: Int):
+    let x = generate(seed, N)
+    let expected = project(a, project(b, x))
+    let actual = project(c, x)
+    var row = 0
+    while row < N:
+        assert(expected[row] == actual[row])
+        row = row + 1
+
+fn main():
+    let a = generate(12345, N * N)
+    let b = generate(67890, N * N)
+    let start = monotonic_ns()
+    let c = multiply(a, b)
+    let elapsed = monotonic_ns() - start
+    assert(c.len() == N * N)
+    verify(a, b, c, 13579)
+    verify(a, b, c, 24680)
+    var total = 0.0
+    for value in c:
+        total = total + value
+    let scaled = total * 65536.0
+    assert(scaled == -88328936.0)
+    print(f"matrix_ns={elapsed}")
+    print(f"checksum={scaled}")

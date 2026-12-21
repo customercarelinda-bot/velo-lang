@@ -1,0 +1,34 @@
+### Byte-aligned flags around a nested record with a shared string.
+struct Entry:
+    flag: Bool
+    count: Int
+    label: String
+
+struct Table:
+    valid: Bool
+    entry: Entry
+    marker: Char
+
+impl Entry:
+    fn bump(ref var self):
+        self.count = self.count + 1
+
+fn swap(ref var a: Int, ref var b: Int):
+    let temp = a
+    a = b
+    b = temp
+
+fn main():
+    var table = Table(true, Entry(true, 10, "source"), 'A')
+    let saved = table
+    table.entry.count = 20
+    table.entry.label = "edited"
+    table.entry.bump()
+    var xs = [4, 8]
+    swap(ref var table.entry.count, ref var xs[0])
+    print(table.entry.label)
+    print(table.entry.count)
+    print(xs[0])
+    print(saved.entry.label)
+    print(saved.entry.count)
+    print(table.marker)

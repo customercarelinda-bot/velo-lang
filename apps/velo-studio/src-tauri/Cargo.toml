@@ -1,0 +1,37 @@
+[package]
+name = "velo-studio"
+version = "5.0.0"
+edition = "2024"
+description = "Velo Studio"
+license = "MIT"
+
+[workspace]
+members = ["build-support/windows-sdk"]
+
+# embed-resource's last-resort Windows SDK lookup formerly built vswhom.cpp.
+# Keep this replacement private to Studio's independently locked workspace.
+[patch.crates-io]
+vswhom = { path = "build-support/windows-sdk" }
+
+[[bin]]
+name = "VeloStudio"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+csv = "1"
+calamine = { version = "0.31", default-features = false }
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+rfd = { version = "0.15", default-features = false }
+windows-sys = { version="0.61", features= ["Win32_Foundation", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_JobObjects", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Com"] }
+
+[profile.release]
+strip = "symbols"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

@@ -1,0 +1,28 @@
+### format(ref value) is shared with string interpolation.
+pub fn display[T](value: T) -> String where T: Display:
+    return f"{value}"
+
+@extern("velo_std_fmt_fixed")
+pub fn fixed(value: Float, places: Int) -> String
+
+@extern("velo_std_fmt_hex")
+pub fn hex(value: Int) -> String
+
+@extern("velo_std_fmt_pad")
+fn pad(text: String, width: Int, left: Bool) -> String
+
+pub fn pad_left[T](value: T, width: Int) -> String where T: Display:
+    return pad(display(value), width, true)
+
+pub fn pad_right[T](value: T, width: Int) -> String where T: Display:
+    return pad(display(value), width, false)
+
+### Each {} consumes one item. {{ and }} escape literal braces.
+@extern("velo_std_fmt_template")
+pub fn template(pattern: String, values: Vec[String]) -> Result[String, String]
+
+pub fn format_args[T](pattern: String, values: Vec[T]) -> Result[String, String] where T: Display:
+    let parts: Vec[String] = Vec.new()
+    for value in values:
+        parts.push(display(value))
+    return template(pattern, parts)

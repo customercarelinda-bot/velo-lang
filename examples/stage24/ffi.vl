@@ -1,0 +1,35 @@
+from std.ffi import DynLib, CStr, CString, Ptr
+from std.test import assert_eq, assert_near, assert_false
+
+@cfg(os = "windows")
+fn c_runtime() -> String:
+    return "ucrtbase.dll"
+
+@cfg(os = "linux")
+fn c_runtime() -> String:
+    return "libc.so.6"
+
+@cfg(os = "macos")
+fn c_runtime() -> String:
+    return "/usr/lib/libSystem.B.dylib"
+
+extern "C" fn strlen(s: CStr) -> usize
+extern "C" fn strchr(s: CStr, ch: i32) -> Ptr
+extern "C" fn sqrt(x: f64) -> f64
+extern "C" fn abs(x: i32) -> i32
+
+fn main():
+    let owner = CString.new("Velo")
+    let view = owner.as_c_str()
+    assert_eq(owner.as_ptr().address(), view.as_ptr().address())
+    unsafe:
+        let lib = DynLib.open(c_runtime())
+        assert_false(lib.symbol("strlen").is_null())
+        let n = strlen(view)
+        let root = sqrt(81.0)
+        assert_eq(n, 4)
+        assert_near(root, 9.0, 0.000001)
+        assert_eq(abs(-42), 42)
+        let tail = CStr.from_ptr(strchr(view, 108))
+        assert_eq(tail.to_string(), "lo")
+        print(f"strlen = {n}, sqrt = {root}, suffix = {tail.to_string()}")

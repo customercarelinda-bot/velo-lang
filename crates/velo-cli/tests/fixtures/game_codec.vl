@@ -1,0 +1,70 @@
+from std.game.net import Packet, encode, decode
+from std.game.d3 import Vec3
+from std.test import assert, assert_eq
+
+struct Pilot:
+    name: String
+    position: Vec3
+    enabled: Bool
+
+enum Command:
+    Enter(Pilot, Int)
+    Chat(String)
+    Exit
+
+struct Envelope:
+    tick: Int
+    command: Command
+
+fn round_trip(value: Envelope) -> Result[Envelope, String]:
+    data = encode(value)
+    packet = Packet(true, data, 1, "room", false)
+    return packet.read[Envelope]()
+
+fn rejected(data: String) -> Bool:
+    match decode[Envelope](data):
+        case Err(reason):
+            return reason != ""
+        case Ok(value):
+            return false
+
+fn main():
+    pilot = Pilot("飞行员 🎮", Vec3(3.5, -4, 5), true)
+    msg = Envelope(120, Command.Enter(pilot, -98))
+    for i in 0..64:
+        match round_trip(msg):
+            case Ok(copy):
+                assert_eq(copy.tick, 120)
+                match copy.command:
+                    case Command.Enter(p, n):
+                        assert(p.enabled and p.name == pilot.name)
+                        assert(p.position.x == 3.5 and p.position.y == -4.0 and p.position.z == 5.0)
+                        assert_eq(n, -98)
+                    case _:
+                        assert(false)
+            case Err(e):
+                assert(false)
+    match round_trip(Envelope(1, Command.Chat("你好"))):
+        case Ok(text):
+            match text.command:
+                case Command.Chat(line):
+                    assert_eq(line, "你好")
+                case _:
+                    assert(false)
+        case Err(e):
+            assert(false)
+    match round_trip(Envelope(2, Command.Exit)):
+        case Ok(last):
+            match last.command:
+                case Command.Exit:
+                    assert_eq(last.tick, 2)
+                case _:
+                    assert(false)
+        case Err(e):
+            assert(false)
+    data = encode(msg)
+    assert(rejected("!"))
+    assert(rejected(encode(pilot)))
+    assert(rejected(data[0:18]))
+    assert(rejected(data + "AAAA"))
+    println("codec ok")

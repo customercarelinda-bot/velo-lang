@@ -1,0 +1,246 @@
+### VeloPlay waveforms for short effects and chip music.
+pub type Wave = Int
+pub const Wave_Sine: Int = 0
+pub const Wave_Square: Int = 1
+pub const Wave_Saw: Int = 2
+pub const Wave_Triangle: Int = 3
+pub const Wave_Noise: Int = 4
+pub const Wave_White: Int = 4
+pub const Wave_Pink: Int = 5
+
+@extern("velo_game_audio_rand")
+pub fn rand(low: Float, high: Float) -> Float
+
+### True when the output is connected to a physical or virtual audio device.
+@extern("velo_game_audio_available")
+pub fn audio_available() -> Bool
+
+### Output fallback reason or a streaming error. Empty when no error is known.
+@extern("velo_game_audio_error")
+pub fn audio_error() -> String
+
+@extern("velo_game_audio_rate")
+pub fn audio_sample_rate() -> Int
+
+### Absolute peak of the most recently rendered output block, after gain and mute.
+@extern("velo_game_audio_peak")
+pub fn audio_peak() -> Float
+
+@extern("velo_game_audio_volume")
+fn bus_level(index: Int) -> Float
+
+@extern("velo_game_audio_set_volume")
+fn set_bus_level(index: Int, level: Float)
+
+@extern("velo_game_audio_mute")
+pub fn audio_mute(muted: Bool = true)
+
+pub fn audio_unmute():
+    audio_mute(false)
+
+### Set listener position, half-volume distance and world-space right vector.
+@extern("velo_game_audio_listener")
+pub fn audio_listener(x: Float, y: Float, z: Float = 0.0, distance: Float = 1.0, right_x: Float = 1.0, right_y: Float = 0.0, right_z: Float = 0.0)
+
+@extern("velo_game_audio_stop_all")
+pub fn audio_stop_all(fade: Float = 0.0)
+
+### Release the output device and all session handles. Window.close does this automatically.
+@extern("velo_game_audio_close")
+pub fn audio_close()
+
+pub fn audio_master_volume() -> Float:
+    return bus_level(0)
+
+pub fn audio_set_master_volume(level: Float):
+    set_bus_level(0, level)
+
+pub fn audio_music_volume() -> Float:
+    return bus_level(1)
+
+pub fn audio_set_music_volume(level: Float):
+    set_bus_level(1, level)
+
+pub fn audio_sfx_volume() -> Float:
+    return bus_level(2)
+
+pub fn audio_set_sfx_volume(level: Float):
+    set_bus_level(2, level)
+
+@extern("velo_game_voice_stop")
+fn voice_stop(id: Int, fade: Float)
+
+@extern("velo_game_voice_pause")
+fn voice_pause(id: Int, paused: Bool)
+
+@extern("velo_game_voice_position")
+fn voice_position(id: Int, x: Float, y: Float, z: Float)
+
+@extern("velo_game_voice_playing")
+fn voice_playing(id: Int) -> Bool
+
+### One playback instance. Losing the handle does not stop playback.
+pub struct Voice:
+    pub id: Int
+
+impl Voice:
+    pub fn stop(ref self, fade: Float = 0.0):
+        voice_stop(self.id, fade)
+
+    pub fn pause(ref self):
+        voice_pause(self.id, true)
+
+    pub fn resume(ref self):
+        voice_pause(self.id, false)
+
+    pub fn playing(ref self) -> Bool:
+        return voice_playing(self.id)
+
+    pub fn position(ref self, x: Float, y: Float, z: Float = 0.0):
+        voice_position(self.id, x, y, z)
+
+@extern("velo_game_sound_load")
+fn sound_load(path: String) -> Int
+
+@extern("velo_game_sound_play")
+fn sound_play(id: Int, volume: Float, pitch: Float, pan: Float, repeat: Bool, spatial: Bool, x: Float, y: Float, z: Float) -> Int
+
+### A cached, predecoded short effect. Each play starts an independent voice.
+pub struct Sound:
+    pub id: Int
+
+impl Sound:
+    pub fn load(path: String) -> Self:
+        return Sound(sound_load(path))
+
+    pub fn play(ref self, volume: Float = 1.0, pitch: Float = 1.0, pan: Float = 0.0, repeat: Bool = false) -> Voice:
+        return Voice(sound_play(self.id, volume, pitch, pan, repeat, false, 0.0, 0.0, 0.0))
+
+    pub fn play_at(ref self, x: Float, y: Float, z: Float = 0.0, volume: Float = 1.0, pitch: Float = 1.0, repeat: Bool = false) -> Voice:
+        return Voice(sound_play(self.id, volume, pitch, 0.0, repeat, true, x, y, z))
+
+@extern("velo_game_music_open")
+fn music_open(path: String) -> Int
+
+@extern("velo_game_music_points")
+fn music_points(id: Int, start: Float, end: Float)
+
+@extern("velo_game_music_play")
+fn music_play(id: Int, repeat: Bool, fade: Float, volume: Float) -> Int
+
+@extern("velo_game_music_crossfade")
+fn music_crossfade(id: Int, other: Int, fade: Float, volume: Float) -> Int
+
+@extern("velo_game_music_stop")
+fn music_stop(id: Int, fade: Float)
+
+### Bounded streaming decoder. Times are seconds on the original track.
+pub struct Music:
+    pub id: Int
+
+impl Music:
+    pub fn stream(path: String) -> Self:
+        return Music(music_open(path))
+
+    ### Configure the next play. Play the intro once, then repeat [start, end).
+    pub fn loop_points(ref self, start: Float, end: Float) -> Self:
+        music_points(self.id, start, end)
+        return Music(self.id)
+
+    pub fn play(ref self, repeat: Bool = true, fade_in: Float = 0.0, volume: Float = 1.0) -> Voice:
+        return Voice(music_play(self.id, repeat, fade_in, volume))
+
+    pub fn fade_in(ref self, seconds: Float, volume: Float = 1.0) -> Voice:
+        return Voice(music_play(self.id, true, seconds, volume))
+
+    pub fn fade_out(ref self, seconds: Float):
+        music_stop(self.id, seconds)
+
+    pub fn stop(ref self):
+        music_stop(self.id, 0.0)
+
+    pub fn crossfade(ref self, other: Music, seconds: Float = 1.0, volume: Float = 1.0) -> Voice:
+        return Voice(music_crossfade(self.id, other.id, seconds, volume))
+
+@extern("velo_game_synth")
+fn tone(wave: Int, freq: Float, to: Float, dur: Float, attack: Float, decay: Float, sustain: Float, release: Float, cutoff: Float, volume: Float, pan: Float, spatial: Bool, x: Float, y: Float, z: Float) -> Int
+
+### Immutable synthesis recipe. Duration includes release, frequencies are in Hz.
+pub struct Synth:
+    wave: Int
+    freq: Float
+    to: Float
+    dur: Float
+    attack: Float
+    decay: Float
+    sustain: Float
+    release: Float
+    cutoff: Float
+
+impl Synth:
+    pub fn sine(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(0, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn square(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(1, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn saw(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(2, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn triangle(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(3, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn noise(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(4, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn pink(freq: Float = 440.0, dur: Float = 0.15, to: Float = 0.0) -> Self:
+        return Synth(5, freq, to, dur, 0.005, 0.0, 1.0, 0.03, 0.0)
+
+    pub fn env(ref self, attack: Float, release: Float) -> Self:
+        return Synth(self.wave, self.freq, self.to, self.dur, attack, 0.0, 1.0, release, self.cutoff)
+
+    pub fn adsr(ref self, attack: Float, decay: Float, sustain: Float, release: Float) -> Self:
+        return Synth(self.wave, self.freq, self.to, self.dur, attack, decay, sustain, release, self.cutoff)
+
+    pub fn lowpass(ref self, hz: Float) -> Self:
+        return Synth(self.wave, self.freq, self.to, self.dur, self.attack, self.decay, self.sustain, self.release, hz)
+
+    pub fn play(ref self, volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+        return Voice(tone(self.wave, self.freq, self.to, self.dur, self.attack, self.decay, self.sustain, self.release, self.cutoff, volume, pan, false, 0.0, 0.0, 0.0))
+
+    pub fn play_at(ref self, x: Float, y: Float, z: Float = 0.0, volume: Float = 0.35) -> Voice:
+        return Voice(tone(self.wave, self.freq, self.to, self.dur, self.attack, self.decay, self.sustain, self.release, self.cutoff, volume, 0.0, true, x, y, z))
+
+@extern("velo_game_preset")
+fn preset(id: Int, volume: Float, pan: Float) -> Int
+
+@extern("velo_game_melody")
+fn melody(notes: String, bpm: Int, wave: Int, repeat: Bool, volume: Float, fade: Float, previous: Int) -> Int
+
+pub fn sfx_jump(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(0, volume, pan))
+
+pub fn sfx_coin(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(1, volume, pan))
+
+pub fn sfx_laser(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(2, volume, pan))
+
+pub fn sfx_explosion(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(3, volume, pan))
+
+pub fn sfx_hit(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(4, volume, pan))
+
+pub fn sfx_powerup(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(5, volume, pan))
+
+pub fn sfx_click(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(6, volume, pan))
+
+pub fn sfx_gameover(volume: Float = 0.35, pan: Float = 0.0) -> Voice:
+    return Voice(preset(7, volume, pan))
+
+### Whitespace-separated pitches or numbered notes, e.g. C4 E4 G4 C5:2. R is a rest.
+pub fn sfx_play_melody(notes: String, bpm: Int = 120, wave: Int = 3, repeat: Bool = false, volume: Float = 0.35, fade_in: Float = 0.0, previous: Voice = Voice(0)) -> Voice:
+    return Voice(melody(notes, bpm, wave, repeat, volume, fade_in, previous.id))

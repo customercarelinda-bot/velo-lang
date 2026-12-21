@@ -1,0 +1,45 @@
+### True when a compute adapter can be opened. Shader checking never needs one.
+@extern("velo_std_gpu_available")
+pub fn available() -> Bool
+
+@extern("velo_std_gpu_default")
+fn obtain_device() -> std.gpu.GpuDevice
+
+@extern("velo_std_gpu_name")
+fn device_name(device: std.gpu.GpuDevice) -> String
+
+@extern("velo_std_gpu_sync")
+fn wait_device(device: std.gpu.GpuDevice)
+
+@extern("velo_std_gpu_from_slice")
+fn upload[T](values: Vec[T]) -> std.gpu.GpuBuffer[T]
+
+@extern("velo_std_gpu_to_vec")
+fn download[T](buffer: std.gpu.GpuBuffer[T]) -> Vec[T]
+
+@extern("velo_std_gpu_len")
+fn buffer_len[T](buffer: std.gpu.GpuBuffer[T]) -> Int
+
+impl std.gpu.GpuDevice:
+    ### Open the shared compute device for this process.
+    pub fn default() -> Self:
+        return obtain_device()
+
+    pub fn name(ref self) -> String:
+        return device_name(self)
+
+    ### Wait for previously submitted work.
+    pub fn sync(ref self):
+        wait_device(self)
+
+impl[T] std.gpu.GpuBuffer[T]:
+    ### Copy a Vec of Float, Int or UInt to 32-bit device storage.
+    pub fn from_slice(values: Vec[T]) -> Self:
+        return upload[T](values)
+
+    ### Read back a fresh host vector after all preceding dispatches.
+    pub fn to_vec(ref self) -> Vec[T]:
+        return download[T](self)
+
+    pub fn len(ref self) -> Int:
+        return buffer_len[T](self)

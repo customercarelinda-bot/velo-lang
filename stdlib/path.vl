@@ -1,0 +1,18 @@
+import std.fs as fs
+
+### Lexical paths use the native operating system's rules without touching the filesystem.
+pub struct Path:
+    pub value: String
+
+impl Path:
+    pub fn __str__(self) -> String:
+        return self.value
+
+    pub fn join(self, child: String) -> Path:
+        return join(self, child)
+
+pub fn path(text: String) -> Path:
+    return Path(text)
+
+pub fn join(base: Path, child: String) -> Path:
+    return Path(fs.join(base.value, child))
