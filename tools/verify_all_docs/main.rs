@@ -63,8 +63,9 @@ fn verify() -> Result<(), Box<dyn std::error::Error>> {
     let compiler = std::path::absolute(compiler)?;
     let version = Command::new(&compiler).arg("--version").output()?;
     let label = String::from_utf8(version.stdout)?;
-    if !version.status.success() || label.trim() != "velo 5.0.0" {
-        return Err(format!("需要 velo 5.0.0，实际为 {label}").into());
+    let expected = concat!("velo ", env!("CARGO_PKG_VERSION"));
+    if !version.status.success() || label.trim() != expected {
+        return Err(format!("需要 {expected}，实际为 {label}").into());
     }
     let (cases, files) = extract::collect()?;
     let root = env::current_dir()?.join("target/verify_all_docs");

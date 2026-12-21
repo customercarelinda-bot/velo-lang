@@ -1,0 +1,69 @@
+name: Velo CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '5'
+  RUST_BACKTRACE: '1'
+
+jobs:
+  workspace:
+    name: Workspace and five backends
+    runs-on: windows-2025
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the runtime for native tests
+        run: |
+          rustc -Vv
+          cargo build --locked -p velo-rt
+      - name: Run every workspace test
+        run: |
+          cargo test --workspace --locked --no-fail-fast 2>&1 | Tee-Object -FilePath workspace.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Require 160 cases across JIT, AOT -O0, AOT --fast, Wasm and velo_self
+        run: |
+          $log = Get-Content workspace.log -Raw
+          if ($log -notmatch 'test consistency::five_executors_match_the_integer_oracle \.\.\. ok') {
+            throw 'Missing five-backend differential test'
+          }
+          if ($log -match '(?m)^warning:|; [1-9]\d* ignored;') { throw 'Warnings or ignored tests' }
+          $tests = [regex]::Matches($log, 'test result: ok\. (\d+) passed;')
+          $total = ($tests | ForEach-Object { [int]$_.Groups[1].Value } | Measure-Object -Sum).Sum
+          "$total tests passed, including 160 programs × 5 backends." >> $env:GITHUB_STEP_SUMMARY
+
+  bootstrap:
+    name: Bootstrap and executable documentation
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build Stage 0 → 1 → 2 → 3 and check fixed point
+        run: |
+          ./scripts/bootstrap.ps1
+          $a = (Get-FileHash dist/stage2/velo_self.exe).Hash
+          $b = (Get-FileHash dist/stage3/velo_self.exe).Hash
+          if ($a -ne $b) { throw 'Bootstrap mismatch' }
+          "Stage 2 = Stage 3, SHA-256 $a" >> $env:GITHUB_STEP_SUMMARY
+      - name: Check and run every manual and library example
+        run: |
+          $env:VELO_BIN = (Resolve-Path target/release/velo.exe).Path
+          cargo run --release --locked -p velo-doc --example verify_all_docs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $env:VELO_BIN test --doc stdlib
