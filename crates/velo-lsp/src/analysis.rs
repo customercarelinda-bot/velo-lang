@@ -99,11 +99,11 @@ impl Snapshot {
         if self.references.contains(uri) {
             return true;
         }
-        let Ok(path) = uri.to_file_path() else {
+        let Some(path) = lookup_path(uri) else {
             return false;
         };
         if path.file_name().is_some_and(|p| p == "velo.toml") {
-            return self.file().uri.to_file_path().is_ok_and(|current| {
+            return lookup_path(&self.file().uri).is_some_and(|current| {
                 current
                     .ancestors()
                     .any(|dir| path.parent().is_some_and(|p| same_path(p, dir)))
@@ -118,10 +118,10 @@ impl Snapshot {
 
     /// 新开或关闭的头文件缓冲区也会改变尚未写完的 include 补全候选。
     pub fn offers_header(&self, uri: &Url) -> bool {
-        let Ok(path) = uri.to_file_path() else {
+        let Some(path) = lookup_path(uri) else {
             return false;
         };
-        let file = self.file().uri.to_file_path().ok();
+        let file = lookup_path(&self.file().uri);
         let local = file.as_deref().and_then(Path::parent);
         local
             .into_iter()
@@ -221,21 +221,30 @@ pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 pub(crate) fn path_uri(path: &Path) -> Option<Url> {
-    let full = path.canonicalize().unwrap_or_else(|_| {
-        // 未保存的 ../include/foo.vlh 在磁盘上还不存在。
-        let mut normalized = PathBuf::new();
-        for component in path.components() {
-            if component == std::path::Component::ParentDir {
-                normalized.pop();
-            } else {
-                normalized.push(component);
-            }
+    // 未保存的文件可能连父目录都不存在。先解析最长的现有前缀，让 Windows
+    // 的 8.3 短路径和清单中的长路径一致，再补回尚未创建的部分。
+    let (mut full, suffix) = path
+        .ancestors()
+        .find_map(|dir| Some((dir.canonicalize().ok()?, path.strip_prefix(dir).ok()?)))
+        .unwrap_or_else(|| (PathBuf::new(), path));
+    for component in suffix.components() {
+        if component == std::path::Component::ParentDir {
+            full.pop();
+        } else {
+            full.push(component);
         }
-        normalized
-    });
+    }
     Url::from_file_path(&full)
         .ok()
         .or_else(|| Url::from_file_path(path).ok())
+}
+
+// 仅用于路径查找和比较。对外跳转与内存文档仍使用客户端传入的原始 URI。
+fn lookup_path(uri: &Url) -> Option<PathBuf> {
+    let path = uri.to_file_path().ok()?;
+    path_uri(&path)
+        .and_then(|u| u.to_file_path().ok())
+        .or(Some(path))
 }
 
 fn read(inputs: &Inputs, uri: &Url) -> Option<String> {

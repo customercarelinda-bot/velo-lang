@@ -167,12 +167,44 @@ fn custom_manifest_search_directory_supports_nested_unwritten_files() {
         .into(),
     }
     .build(None);
+    let canonical = root.canonicalize().unwrap();
+    let draft = Url::from_file_path(canonical.join("api/math/point.vlh")).unwrap();
+    assert!(s.depends_on(&draft));
+    assert_eq!(
+        crate::analysis::path_uri(&root.join("api/unused/../math/point.vlh")),
+        Some(draft)
+    );
+    assert!(s.offers_header(&header));
+    assert!(s.depends_on(&Url::from_file_path(canonical.join("velo.toml")).unwrap()));
     std::fs::remove_file(manifest).unwrap();
     std::fs::remove_dir(root).unwrap();
     assert!(s.syntax.is_empty(), "{:?}", s.syntax);
     assert_eq!(completion(&s, at(&s, "point") + 1)[0].label, "point.vlh");
     assert_eq!(declaration(&s, at(&s, "len2")).unwrap().uri, header);
     assert_eq!(implementation(&s, at(&s, "len2")).unwrap().uri, body);
+}
+
+#[cfg(windows)]
+#[test]
+fn unwritten_header_normalizes_its_existing_parent_but_keeps_the_client_uri() {
+    // Force different spellings even when Windows has disabled 8.3 file names.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/header_demo");
+    let existing = root.join("INCLUDE");
+    let pending = "nested/missing.vlh";
+    let path = existing.join(pending);
+    let client = uri("INCLUDE/nested/missing.vlh");
+    let canonical = Url::from_file_path(existing.canonicalize().unwrap().join(pending)).unwrap();
+    assert_eq!(crate::analysis::path_uri(&path), Some(canonical));
+    let s = load(
+        "src/main.vl",
+        &[
+            ("src/main.vl", "include <nested/missing.vlh>\n"),
+            ("INCLUDE/nested/missing.vlh", "const ID: Int = 7\n"),
+        ],
+    );
+    let pos = at(&s, "missing");
+    assert_eq!(completion(&s, pos + 1)[0].label, "missing.vlh");
+    assert_eq!(definition(&s, pos).unwrap().uri, client);
 }
 
 #[test]

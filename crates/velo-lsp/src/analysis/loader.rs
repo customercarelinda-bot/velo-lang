@@ -35,10 +35,8 @@ impl Inputs {
         // VS Code 和 url crate 对盘符的大小写及冒号转义可能不同。
         let normalized = url.to_file_path().ok()?;
         for open in self.open.keys() {
-            if let Ok(p) = open.to_file_path() {
-                if same_path(&p, &normalized) || path_uri(&p).as_ref() == Some(&url) {
-                    return Some(open.clone());
-                }
+            if lookup_path(open).is_some_and(|p| same_path(&p, &normalized)) {
+                return Some(open.clone());
             }
         }
         Some(url)
@@ -70,7 +68,7 @@ impl<'a> Loader<'a> {
                 .open
                 .keys()
                 .filter(|u| u.path().ends_with(".vlh"))
-                .filter_map(|u| u.to_file_path().ok())
+                .filter_map(lookup_path)
                 .collect(),
             links: BTreeMap::new(),
             origins: BTreeMap::new(),
@@ -79,7 +77,7 @@ impl<'a> Loader<'a> {
             references: BTreeSet::new(),
             inline_preview: Default::default(),
         };
-        let entry = root.to_file_path().unwrap_or_default();
+        let entry = lookup_path(&root).unwrap_or_default();
         let base = project_dir
             .or_else(|| {
                 entry
@@ -194,7 +192,11 @@ impl<'a> Loader<'a> {
                 snap.module.noarc = module.noarc;
             }
             module.apply_cfg(&velo_ast::CfgOptions::default());
-            if let Ok(path) = uri.to_file_path() {
+            if let Some(path) = lookup_path(&uri) {
+                // 文件监视器可能用规范路径报告变化，客户端仍用短路径打开文档。
+                if let Ok(canonical) = Url::from_file_path(&path) {
+                    snap.references.insert(canonical);
+                }
                 if path.extension().is_some_and(|e| e == "vlh") {
                     trace.push(uri.clone());
                     if includes::needs_impl(&module) {
@@ -405,7 +407,7 @@ impl<'a> Loader<'a> {
 }
 
 pub(super) fn load(inputs: &Inputs, completion: Option<usize>) -> Snapshot {
-    let file = inputs.uri.to_file_path().ok();
+    let file = lookup_path(&inputs.uri);
     let root = file
         .as_deref()
         .and_then(Path::parent)
