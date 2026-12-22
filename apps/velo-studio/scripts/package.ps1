@@ -17,8 +17,18 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $app '../..')).Path
 $triple = 'x86_64-pc-windows-msvc'
 $config = Get-Content -LiteralPath "$app/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
 $version = $config.version
-if ((Get-Content "$app/package.json" -Raw | ConvertFrom-Json).version -ne $version) {
+if ($null -ne $env:VELO_RELEASE_VERSION) {
+    . (Join-Path $repo 'scripts/release-version.ps1')
+    if ($version -cne (Get-VeloReleaseVersion)) {
+        throw "Tauri version $version does not match VELO_RELEASE_VERSION. Prepare the versioned checkout before packaging."
+    }
+}
+if ((Get-Content "$app/package.json" -Raw | ConvertFrom-Json).version -cne $version) {
     throw 'Tauri and frontend versions do not agree.'
+}
+$seven = Get-Command 7z.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (!$seven -and ($SkipBuild -or $env:CI -eq 'true')) {
+    throw 'CI and -SkipBuild require 7z.exe on PATH to verify the NSIS installer.'
 }
 $assets = Join-Path $app 'src-tauri/resources'
 $licenses = @{
@@ -110,8 +120,16 @@ try {
         & "$PSScriptRoot/toolchain.ps1" -Destination "$assets/tools" -SkipBuild:$SkipTools
         npm.cmd run tauri -- build --ci --target $triple --bundles nsis -- --locked
         if ($LASTEXITCODE) { throw 'Tauri build failed.' }
+        if ($env:CI -eq 'true') {
+            # Studio is an independent workspace, outside cargo test at the repository root.
+            cargo test --locked --release --manifest-path src-tauri/Cargo.toml --workspace --target $triple --features custom-protocol
+            if ($LASTEXITCODE) { throw 'Studio backend checks failed.' }
+        }
     }
     if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Missing installer: $installer" }
+    if ((Get-Item -LiteralPath "$release/VeloStudio.exe").VersionInfo.ProductVersion -cne $version) {
+        throw "Expected VeloStudio.exe product version $version."
+    }
     $null = New-Item -ItemType Directory -Path $work, $dist -Force
     # Portable layout is the same as NSIS. Never recursively package target/,
     # which also contains PDBs, OBJ files and old working directories.
@@ -137,7 +155,6 @@ try {
         $hash = (Get-FileHash -LiteralPath "$repo/examples/games/showcase/$name.vl").Hash
         if ($payload["resources/examples/$name.vl"] -ne $hash) { throw "Stale example $name" }
     }
-    $seven = Get-Command 7z.exe -CommandType Application -ErrorAction SilentlyContinue
     if ($seven) {
         $extract = Join-Path $work 'unpacked'
         & $seven.Source x -y $installer "-o$extract" | Out-Null
@@ -146,8 +163,6 @@ try {
         $nsisPayload['VeloStudio.exe'] = Get-VeloNsisImageHash "$release/VeloStudio.exe"
         Test-VeloPayload $extract $nsisPayload
         Write-Host "NSIS verified $($payload.Count) files"
-    } elseif ($SkipBuild) {
-        throw '-SkipBuild requires 7z.exe to verify installer contents against the existing release tree.'
     } else {
         Write-Warning '7z.exe unavailable. Skipping the secondary NSIS extraction check.'
     }
@@ -176,7 +191,6 @@ try {
     Write-Host "ZIP verified $($payload.Count) files"
     Copy-VeloRelease $installer "VeloStudio-Setup-$version-x64.exe"
     Copy-VeloRelease $zipPath "VeloStudio-$version-win64-portable.zip"
-    Write-Host "Website download links point directly to the full GitHub Releases assets for v$version."
 } finally {
     Pop-Location
     foreach ($variable in $old.Keys) {

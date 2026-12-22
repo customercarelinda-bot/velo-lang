@@ -5,7 +5,10 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const snippets = Object.values(JSON.parse(fs.readFileSync(0, "utf8")));
 const cli = process.argv[2];
-const cwd = fs.mkdtempSync(path.resolve(__dirname, "../../../target/vsix-snippets-"));
+// An isolated VSIX job can use a downloaded CLI before any Cargo build.
+const target = path.resolve(__dirname, "../../../target");
+fs.mkdirSync(target, { recursive: true });
+const cwd = fs.mkdtempSync(path.join(target, "vsix-snippets-"));
 
 function verify(prefix, example, expected) {
     const { body } = snippets.find(s => s.prefix === prefix);

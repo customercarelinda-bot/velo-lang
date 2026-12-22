@@ -81,11 +81,13 @@ $actual
 .\apps\velo-studio\scripts\package.ps1
 ```
 
-[打包脚本](scripts/package.ps1)使用 `npm ci` 和已提交的锁文件构建前端，调用[工具链脚本](scripts/toolchain.ps1)准备静态 CRT 版本的工具链，随后调用 `tauri build` 和 NSIS，最后生成 ZIP 及两份 SHA-256。首次打包需要联网获取缺少的依赖、Tauri 的 NSIS 工具和插件。如安装了 7-Zip 命令行，脚本会额外解开 NSIS 并逐文件校验；ZIP 始终逐文件校验。
+[打包脚本](scripts/package.ps1)使用 `npm ci` 和已提交的锁文件构建前端，调用[工具链脚本](scripts/toolchain.ps1)准备静态 CRT 版本的工具链，随后调用 `tauri build` 和 NSIS，最后生成 ZIP 及两份 SHA-256。首次打包需要联网获取缺少的依赖、Tauri 的 NSIS 工具和插件。脚本会逐文件核对 ZIP，有 `7z.exe` 时还会解开 NSIS 安装包核对资源。
+
+在 GitHub Actions 或其他设置了 `CI=true` 的环境中，`PATH` 必须包含 `7z.exe`。打包时会额外运行 Studio 独立 Cargo 工作区的测试。发布工作流在临时检出目录中同步版本后才运行打包脚本。若指定了 `VELO_RELEASE_VERSION`，它必须与 Tauri 和前端版本完全相同，格式为 `5.x.y` 或 `5.x.y-rc.N`。脚本还会核对编译器输出的版本和 Studio 可执行文件的产品版本。
 
 - `-SkipNpmCi` 使用现有且匹配锁文件的前端依赖。
 - `-OutputDirectory <路径>` 将安装包、绿色版和校验文件写到单独的预览目录，保留旧发行文件。
-- 首次打包游戏版还需要 `wasm32-unknown-unknown` 和与仓库匹配的 `wasm-bindgen-cli`，参见 [Web 构建脚本](../../scripts/build-game-web.ps1)。安装后的 Studio 已带有构建好的 Web 运行时。
+- 首次打包游戏版还需要 `rustup target add wasm32-unknown-unknown` 以及与根目录 `Cargo.lock` 中 `wasm-bindgen` 版本一致的 `wasm-bindgen-cli`。[Web 构建脚本](../../scripts/build-game-web.ps1)可直接使用系统 `PATH` 中的工具，版本不匹配时会给出安装命令。安装后的 Studio 已带有构建好的 Web 运行时。
 - `-SkipTools` 使用现有 `target/studio/toolchain/x86_64-pc-windows-msvc/release/` 工具链及 `target/web-runtime/`，仍会执行隔离环境的编译自检。自检覆盖两份模板的桌面包、网页导出以及脱离外部素材目录读取 EXE 内的图片。
 - `-SkipBuild` 只发布已有 Tauri 产物，需要 7-Zip 确认 NSIS 载荷和 Release 文件一致。修改源代码后应执行完整构建。
 

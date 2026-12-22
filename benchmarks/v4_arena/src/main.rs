@@ -337,7 +337,7 @@ fn main() {
         );
         fs::write(dir.join(format!("{name}.profile.log")), out.stderr).unwrap();
         // Exercise the downloaded examples with velo run, outside timed samples.
-        if data["release"] == "5.0.0" {
+        if data["release"].is_string() {
             let jit = Command::new(&velo)
                 .args(["run", &source(name, "velo")])
                 .stdin(File::open(dir.join(format!("{name}.in"))).unwrap())

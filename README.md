@@ -2,6 +2,8 @@
 
 # Velo 5.0 LTS
 
+[![Velo CI](https://github.com/customercarelinda-bot/velo-lang/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/customercarelinda-bot/velo-lang/actions/workflows/ci.yml) · [自动测试与版本发布指南](docs/CI_RELEASE.md)
+
 Velo 是一门使用缩进划分代码块的静态类型语言，适合从单文件算法题一路写到有存档、音效和多语言界面的游戏。你可以用 JIT 直接运行程序，用 Cranelift 编译原生可执行文件，或把 VeloPlay 游戏打包到浏览器。
 
 **[下载 Velo 5.0.0](https://velo-lang.netlify.app/#release)** · [在线运行](https://velo-lang.netlify.app/#play) · [入门教程](https://velo-lang.netlify.app/learn/) · [API 搜索](https://velo-lang.netlify.app/docs/) · [试玩《长夜守望》](https://velo-lang.netlify.app/play/#defender) · [更新日志](CHANGELOG_V5.md)

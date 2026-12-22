@@ -4,13 +4,22 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const version = '5.0.0'
+export const siteDir = fileURLToPath(new URL('../', import.meta.url))
+export const version = process.env.VELO_RELEASE_VERSION ?? JSON.parse(readFileSync(join(siteDir, 'package.json'), 'utf8')).version
+assert(/^5\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.(?:0|[1-9]\d*))?$/.test(version),
+  'Expected a Velo 5.x release version, optionally followed by -rc.N')
+export const benchmarkName = 'velo-benchmarks-' + version + '.zip'
+const preview = version.includes('-rc.')
+const series = version.split('.').slice(0, 2).join('.')
+const edition = series + (preview ? ' RC' : ' LTS')
+const headline = preview ? '发布候选版' : '正式发布'
+export const title = 'Velo ' + edition + ' ' + headline
 export const releaseDir = fileURLToPath(new URL('../../dist/release-v' + version + '/', import.meta.url))
 const files = {
-  setup: ['VeloStudio-Setup-5.0.0-x64.exe', 'Windows x64 安装版 · 自带编译器、LSP、DAP 和标准库'],
-  portable: ['VeloStudio-5.0.0-win64-portable.zip', 'Windows x64 绿色版 · 解压后启动 Studio'],
-  cli: ['velo-cli-5.0.0-x86_64-windows.zip', 'Windows x64 命令行工具 · 编译器、LSP、DAP 和标准库'],
-  vsix: ['velo-lang-5.0.0.vsix', '编辑器扩展 · VS Code、Cursor、Trae'],
+  setup: ['VeloStudio-Setup-' + version + '-x64.exe', 'Windows x64 安装版 · 自带编译器、LSP、DAP 和标准库'],
+  portable: ['VeloStudio-' + version + '-win64-portable.zip', 'Windows x64 绿色版 · 解压后启动 Studio'],
+  cli: ['velo-cli-' + version + '-x86_64-windows.zip', 'Windows x64 命令行工具 · 编译器、LSP、DAP 和标准库'],
+  vsix: ['velo-lang-' + version + '.vsix', '编辑器扩展 · VS Code、Cursor、Trae'],
   changelog: ['CHANGELOG_V5.md'],
   checksums: ['CHECKSUMS-SHA256.txt'],
 }
@@ -45,6 +54,12 @@ export function releaseHtml(html, {source, tag, assets}) {
       <button data-sha="${id}" aria-label="复制 ${asset.name} 的 SHA-256"><i data-icon="copy"></i></button></div>`
   )
   return html.replaceAll(' data-download>', ` data-download href="${assets.setup.url}">`)
+    .replaceAll('{{version}}', version)
+    .replaceAll('{{edition}}', edition)
+    .replaceAll('{{series}}', series)
+    .replaceAll('{{headline}}', headline)
+    .replace('{{channel}}', preview ? '发布候选版' : '长期支持版')
+    .replace('{{benchmark}}', benchmarkName)
     .replace('{{setup-size}}', assets.setup.size)
     .replace('<!-- release-files -->', rows.join('\n'))
     .replace('{{checksums}}', assets.checksums.url)

@@ -2,7 +2,7 @@ import { defineConfig } from "vite"
 import { resolve } from "node:path"
 import { cpSync, readFileSync } from "node:fs"
 
-import { readRelease, releaseHtml } from "./scripts/release.mjs"
+import { benchmarkName, readRelease, releaseHtml } from "./scripts/release.mjs"
 
 let release: ReturnType<typeof readRelease>
 export default defineConfig({
@@ -21,7 +21,7 @@ export default defineConfig({
     writeBundle({dir}){
       if(!dir) throw Error("Missing site output directory")
       const assets=["_headers","_redirects","brand","games","docs","reference","lessons",
-        "cpp.svg","python.svg","studio.jpg","benchmarks/v5_results.json","benchmarks/velo-benchmarks-5.0.0.zip"]
+        "cpp.svg","python.svg","studio.jpg","benchmarks/v5_results.json","benchmarks/"+benchmarkName]
       for(const asset of assets) cpSync(resolve("public",asset),resolve(dir,asset),{recursive:true})
     }
   }],

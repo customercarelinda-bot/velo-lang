@@ -1,10 +1,10 @@
-# Velo 5.0.0 LTS 性能实验室复现指南
+# Velo 5.x 性能实验室复现指南
 
 [实测报告](../V5_ARENA_REPORT.md) · [逐次样本和工具链指纹](../v5_results.json) · [计时程序](src/main.rs) · [输入生成器](src/input.rs)
 
 ## 在独立目录测量
 
-1. 将网站的基准源码 ZIP 和 Windows 命令行 ZIP 分别解压。在源码包根目录可以看到 `benchmarks/` 和 `crates/`，工具链根目录需要保留 `velo.exe`、`velo-host.pe`、`velo_rt.lib`、`stdlib/` 和其他配套文件。
+1. 将网站的基准源码 ZIP 和同版本 Windows 命令行 ZIP 分别解压。版本号包含可能的 `-rc.N` 后缀，可在 `benchmarks/v5_results.json` 的 `release` 字段核对。在源码包根目录可以看到 `benchmarks/` 和 `crates/`，工具链根目录需要保留 `velo.exe`、`velo-host.pe`、`velo_rt.lib`、`stdlib/` 和其他配套文件。
 2. 在源码包根目录打开 PowerShell 7.3 或更高版本。计时器由 Rust 2024 工程构建，需要可用的 Cargo 及宿主链接环境。首次使用时 Cargo 会按锁文件下载依赖。复现全部四组需要本机 g++ 和 Python 3，它们只用于运行独立对照程序。
 3. 如需保留发布时的对照数据，先复制一份源码包。下列示例假定工具链解压在同级的 `velo-cli` 文件夹，路径可按实际位置调整。
 
@@ -42,4 +42,4 @@
 cargo test --release --locked --manifest-path benchmarks/v4_arena/Cargo.toml --target-dir target/bench47/runner
 ```
 
-在仓库根目录用 `./benchmarks/v4_arena/package.ps1` 重建 `target/bench47/velo-benchmarks-5.0.0.zip`。打包脚本要求六个任务与四种实现全数通过，并核对各实现及本地头文件的指纹。
+在仓库或源码包根目录用 `./benchmarks/v4_arena/package.ps1` 重建 `target/bench47/velo-benchmarks-<版本号>.zip`。打包脚本要求六个任务与四种实现全数通过，并核对各实现及本地头文件的指纹。

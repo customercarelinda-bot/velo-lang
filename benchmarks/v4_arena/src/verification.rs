@@ -43,8 +43,9 @@ fn verify_data(results: &str, report: &str) {
     assert_eq!(data["warmups"], WARM);
     assert_eq!(data["cases"].as_array().unwrap().len(), input::WORK.len());
     if lts {
-        assert_eq!(data["release"], "5.0.0");
-        assert_eq!(data["compilers"]["velo"], "velo 5.0.0");
+        let release = data["release"].as_str().unwrap();
+        assert!(release.starts_with("5."));
+        assert_eq!(data["compilers"]["velo"], format!("velo {release}"));
         assert_eq!(data["seed"], 29);
     }
     for (index, (id, _)) in input::WORK.iter().enumerate() {

@@ -22,7 +22,7 @@ function Find-ArenaTool([string[]]$Candidates, [string]$Pattern) {
             Select-Object -First 1
         if (!$exe -or $exe.Source -match '\\WindowsApps\\python') { continue }
         try {
-            $version = & $exe.Source --version 2>&1 | Select-Object -First 1
+            $version = @(& $exe.Source --version 2>&1)[0]
             if ($LASTEXITCODE -eq 0 -and $version -match $Pattern) {
                 Write-Host "$version ($($exe.Source))"
                 return $exe.Source
@@ -54,8 +54,12 @@ try {
     $lib = if ($win) { 'velo_rt.lib' } else { 'libvelo_rt.a' }
     $env:ARENA_VELO = (Resolve-Path -LiteralPath "$Tools/velo$suffix").Path
     $env:VELO_RT_LIB = (Resolve-Path -LiteralPath "$Tools/$lib").Path
-    if ($Lts -and (& $env:ARENA_VELO --version) -cne 'velo 5.0.0') {
-        throw 'The LTS data set requires velo 5.0.0.'
+    if ($Lts) {
+        . (Join-Path $PSScriptRoot 'version.ps1')
+        $release = Get-ArenaReleaseVersion
+        if ((& $env:ARENA_VELO --version) -cne "velo $release" -or $LASTEXITCODE) {
+            throw "The requested data set requires velo $release."
+        }
     }
     $env:ARENA_BASELINE = $Baseline
     $out = if ($Lts) { 'target/bench47' } else { 'target/v4-arena' }
@@ -70,6 +74,9 @@ try {
     $pyChoices = if ($Python) { @($Python) } else { @('python3','python') }
     $env:ARENA_CXX = Find-ArenaTool $cppChoices 'g\+\+|GCC'
     $env:ARENA_PYTHON = Find-ArenaTool $pyChoices '^Python 3\.'
+    if ($Lts -and $env:CI -and (!$env:ARENA_CXX -or !$env:ARENA_PYTHON)) {
+        throw 'All four implementations are required in CI. Check g++ and Python 3 on PATH.'
+    }
     if (!$env:ARENA_CXX) {
         if ($Cxx) { throw "Cannot use g++ at $Cxx" }
         Write-Warning 'g++ unavailable. Both C++ variants will be marked unavailable.'
@@ -101,7 +108,7 @@ try {
         rustc = (rustc --version)
     }
     if ($Lts) {
-        $meta.release = '5.0.0'
+        $meta.release = $release
         $meta.toolchain_sha256 = @{}
         foreach ($file in "velo$suffix",$lib,'velo-host.pe','stdlib.vlib') {
             $path = Join-Path $Tools $file

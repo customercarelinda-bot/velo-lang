@@ -2,33 +2,35 @@ import {mkdirSync, readFileSync, writeFileSync, copyFileSync, existsSync, statSy
 import {join, resolve, dirname} from 'node:path'
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {fileURLToPath} from 'node:url'
 import {marked, Renderer} from 'marked'
 import {syntax} from './syntax.mjs'
 import {publishGames} from './games.mjs'
 import {publishDefender} from './defender.mjs'
-import {readRelease, releaseDir as release, version} from './release.mjs'
+import {benchmarkName, readRelease, releaseDir as release, siteDir, version} from './release.mjs'
 import {verifyGallery} from './gallery.mjs'
 import {zipSync,unzipSync} from 'fflate'
 import assert from 'node:assert/strict'
 
-process.chdir(fileURLToPath(new URL('..',import.meta.url)))
+process.chdir(siteDir)
+mkdirSync('.generated',{recursive:true})
 const ext=process.platform==='win32'?'.exe':''
 const local=resolve('../target/release/velo'+ext)
-const velo=process.env.VELO_BIN || (existsSync(local)?local:'velo')
+const studio=resolve('../apps/velo-studio/src-tauri/resources/tools/velo'+ext)
+const velo=process.env.VELO_BIN ? resolve('..',process.env.VELO_BIN) : (existsSync(studio)?studio:local)
 const read=path=>readFileSync(path,'utf8').replaceAll('\r\n','\n')
 function write(path,str){mkdirSync(dirname(path),{recursive:true});writeFileSync(path,str)}
 function copy(path,out){mkdirSync(dirname(out),{recursive:true});copyFileSync(path,out)}
+assert.equal(JSON.parse(read('package.json')).version,version)
 assert.equal(JSON.parse(read('../apps/velo-studio/src-tauri/tauri.conf.json')).version,version)
 const {tag,assets}=readRelease()
 assert.equal(read(join(release,assets.changelog.name)),read('../CHANGELOG_V5.md'))
 for(const name of ['velo-logo-master.png','velo-icon.svg','png/velo-logo-128.png'])
   copy('../assets/icons/'+name,'public/brand/'+name)
-if(ext) execFileSync('pwsh.exe',['-NoProfile','-File','../benchmarks/v4_arena/package.ps1'],{stdio:'pipe'})
-const sourceZip='../target/bench47/velo-benchmarks-5.0.0.zip'
+if(ext) execFileSync('pwsh.exe',['-NoProfile','-File','../benchmarks/v4_arena/package.ps1'],{stdio:'inherit'})
+const sourceZip='../target/bench47/'+benchmarkName
 const sources=unzipSync(readFileSync(sourceZip))
 assert.deepEqual(Buffer.from(sources['benchmarks/v5_results.json']),readFileSync('../benchmarks/v5_results.json'))
-copy(sourceZip,'public/benchmarks/velo-benchmarks-5.0.0.zip')
+copy(sourceZip,'public/benchmarks/'+benchmarkName)
 copy('../benchmarks/v5_results.json','public/benchmarks/v5_results.json')
 const data=JSON.parse(read('../benchmarks/v5_results.json'))
 assert.equal(data.release,version)
@@ -73,8 +75,10 @@ run(velo,['doc','stdlib','-o','website/public/docs'],{cwd:'..'})
 run(velo,['doc','stdlib','-o','website/public/reference'],{cwd:'..'})
 const index=JSON.parse(read('public/docs/search_index.json'))
 const modules=index.filter(entry=>entry.kind==='module')
-assert.equal(modules.length,49)
-assert.equal(index.length,1591)
+const sourcesInTree=readdirSync('../stdlib',{recursive:true}).filter(path=>/\.vlh?$/.test(path)).map(path=>path.replaceAll('\\','/')).sort()
+assert.deepEqual(modules.map(m=>m.file).sort(),sourcesInTree)
+assert(index.length>modules.length)
+write('.generated/modules.json',JSON.stringify(modules.map(m=>({name:m.name,path:'/reference/'+m.url}))))
 const sky='../examples/games/masterclass_v5/'
 const materials={}
 for(const path of readdirSync(sky,{recursive:true})) {

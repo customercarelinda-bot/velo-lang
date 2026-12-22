@@ -3,12 +3,10 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
-import { readRelease } from './release.mjs'
+import { readRelease, version, title, benchmarkName, siteDir as site } from './release.mjs'
 
-const site = fileURLToPath(new URL('../', import.meta.url))
 const { source, tag, assets } = readRelease()
 const localLayout = process.argv.includes('--local-layout')
 if (localLayout) assert(!process.env.VELO_SITE_ORIGIN, 'Deployed sites require full download verification')
@@ -27,9 +25,10 @@ async function sha256(path) {
 
 async function checkDownload(page, selector, { name, url, sha256: reference }) {
   assert.equal(await page.locator(selector).getAttribute('href'), url)
+  console.log('Checking download', name)
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 180000 }),
-    page.locator(selector).click(),
+    page.locator(selector).click({ timeout: 180000 }),
   ])
   assert.equal(download.suggestedFilename(), name)
   assert.equal(await download.failure(), null, name)
@@ -44,19 +43,21 @@ async function checkLayout(browser, origin, mobile) {
     viewport, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1,
     acceptDownloads: true, reducedMotion: 'reduce',
   })
-  page.setDefaultTimeout(20000)
+  page.setDefaultTimeout(process.env.CI ? 60000 : 20000)
   const errors = []
+  // Redirects to GitHub's asset storage can carry signed query strings.
+  const diagnosticUrl = url => url.split(/[?#]/, 1)[0]
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => {
-    if (message.type() === 'error') errors.push([message.text(), message.location().url])
+    if (message.type() === 'error') errors.push([message.text(), diagnosticUrl(message.location().url)])
   })
   page.on('response', response => {
-    if (response.status() >= 400) errors.push([response.status(), response.url()])
+    if (response.status() >= 400) errors.push([response.status(), diagnosticUrl(response.url())])
   })
   page.on('requestfailed', request => {
     const reason = request.failure()?.errorText
     // Chromium cancels navigations when a response becomes a browser download.
-    if (reason !== 'net::ERR_ABORTED') errors.push([reason, request.url()])
+    if (reason !== 'net::ERR_ABORTED') errors.push([reason, diagnosticUrl(request.url())])
   })
   const visit = async path => {
     const response = await page.goto(new URL(path, origin).href, { timeout: 60000 })
@@ -82,7 +83,8 @@ async function checkLayout(browser, origin, mobile) {
   try {
     await visit('/')
     await page.locator('.hero [data-download]').waitFor()
-    assert.match(await page.title(), /Velo 5\.0 LTS 正式发布/)
+    assert((await page.title()).startsWith(title))
+    assert.equal(await page.locator('.source-pack').getAttribute('href'), '/benchmarks/' + benchmarkName)
     await page.locator('#library .lib-card').first().waitFor()
     assert.equal(await page.locator('#library .lib-card').count(), 6)
     await fits('home')
@@ -116,7 +118,7 @@ async function checkLayout(browser, origin, mobile) {
     const results=await page.request.get(new URL('/benchmarks/v5_results.json',origin).href)
     assert(results.ok())
     const measurements=await results.json()
-    assert.equal(measurements.release,'5.0.0')
+    assert.equal(measurements.release,version)
     assert.equal(measurements.cases.length,6)
     const bars = page.locator('#chart .bars')
     const buttons = page.locator('#units button')
@@ -173,7 +175,7 @@ async function checkLayout(browser, origin, mobile) {
     await fits('docs-method')
     console.log(localLayout ? 'Local layout passed (no downloads)' : 'Release checks passed', { origin, viewport, mobile, errors })
   } catch (error) {
-    console.error({ url: page.url(), viewport, errors })
+    console.error({ url: diagnosticUrl(page.url()), viewport, errors })
     await capture('failure').catch(() => {})
     throw error
   } finally {

@@ -1,11 +1,14 @@
 import {readdirSync,readFileSync,existsSync,statSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
-import {readRelease} from './release.mjs'
+import {benchmarkName,readRelease,siteDir,title,version} from './release.mjs'
 import assert from 'node:assert/strict'
 import {verifyDefender} from './defender.mjs'
+process.chdir(siteDir)
 const root=resolve('dist')
 const {source,tag,assets}=readRelease()
 const home=readFileSync(join(root,'index.html'),'utf8')
+assert(home.includes('<title>'+title) && home.includes('GitHub Releases · v'+version))
+assert(home.includes('href="/benchmarks/'+benchmarkName+'"'))
 assert(!existsSync(join(root,'downloads')), 'Do not deploy duplicate Release assets')
 for (const [id,url] of Object.entries({'github-repo':source,tag})) assert(home.includes('id="'+id+'" href="'+url+'"'),id)
 for (const [id,asset] of Object.entries(assets)) {
@@ -57,12 +60,13 @@ for(const guide of ['game-guide','guide']){
   }
 }
 for(const {key} of JSON.parse(readFileSync('.generated/gallery.json')))assert(existsSync(join(root,'docs','module-std.'+key+'.html')))
-for(const name of ['v5_results.json','velo-benchmarks-5.0.0.zip']){
+for(const name of ['v5_results.json',benchmarkName]){
   const original=name.endsWith('.zip')?'../target/bench47/':'../benchmarks/'
   assert(readFileSync('dist/benchmarks/'+name).equals(readFileSync(original+name)))
 }
 assert(readFileSync('dist/docs/index.html').equals(readFileSync('public/docs/index.html')))
-assert.equal(JSON.parse(readFileSync('dist/docs/search_index.json')).length,1591)
+assert(readFileSync('dist/docs/search_index.json').equals(readFileSync('public/docs/search_index.json')))
+assert.equal(JSON.parse(readFileSync('dist/benchmarks/v5_results.json')).release,version)
 for(const file of files) {
   const stat=statSync(join(root,file))
   if(stat.isFile()) assert(stat.size < 25_000_000 && stat.size>0,file)

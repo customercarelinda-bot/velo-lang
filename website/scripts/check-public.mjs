@@ -4,14 +4,17 @@ import { homedir } from 'node:os'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { releaseDir } from './release.mjs'
 import { unzipSync } from 'fflate'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const mode = process.argv[2]
 if (!['--index', '--release', '--site'].includes(mode)) throw Error('Choose --index, --release or --site')
 const locations = new Set()
-for (const base of [resolve(root), homedir(), process.env.CARGO_HOME, process.env.RUSTUP_HOME]) {
-  if (!base || base.length < 5) continue
+for (const path of [resolve(root), homedir(), process.env.CARGO_HOME, process.env.RUSTUP_HOME, process.env.GITHUB_WORKSPACE, process.env.RUNNER_TEMP]) {
+  if (!path) continue
+  const base = resolve(root, path)
+  if (base.length < 5) continue
   for (const p of [base, base.replaceAll('\\', '/'), base.replaceAll('\\', '\\\\')]) {
     locations.add(p)
     locations.add(p.toLowerCase())
@@ -63,7 +66,7 @@ if (mode === '--index') {
   }
   if (offset !== blobs.length) throw Error('Incomplete Git object scan')
 } else {
-  checkTree(join(root, mode === '--release' ? 'dist/release-v5.0.0' : 'website/dist'))
+  checkTree(mode === '--release' ? releaseDir : join(root, 'website/dist'))
 }
 for (const [name, reason] of issues) console.error(reason, name)
 console.log(mode, count, 'files and archive entries,', issues.length, 'findings')

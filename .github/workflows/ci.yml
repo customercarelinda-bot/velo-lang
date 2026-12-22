@@ -5,6 +5,10 @@ on:
     branches: ['**']
   pull_request:
   workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -17,6 +21,7 @@ env:
   CARGO_TERM_COLOR: never
   CARGO_NET_RETRY: '5'
   RUST_BACKTRACE: '1'
+  VELO_RELEASE_VERSION: ${{ inputs.version }}
 
 jobs:
   workspace:
@@ -27,6 +32,11 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Test release safeguards and version stamping
+        run: node --test scripts/ci/release.test.mjs
+      - name: Test the tagged version
+        if: inputs.version
+        run: node scripts/ci/version.mjs
       - name: Build the runtime for native tests
         run: |
           rustc -Vv
@@ -54,6 +64,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Bootstrap the tagged version
+        if: inputs.version
+        run: node scripts/ci/version.mjs
       - name: Build Stage 0 → 1 → 2 → 3 and check fixed point
         run: |
           ./scripts/bootstrap.ps1
@@ -67,3 +80,5 @@ jobs:
           cargo run --release --locked -p velo-doc --example verify_all_docs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $env:VELO_BIN test --doc stdlib
+      - name: Exercise 100,000 VeloPlay frames on CPU
+        run: ./scripts/soak-game.ps1 -Mode cpu

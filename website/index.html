@@ -4,7 +4,7 @@
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#050a16">
 <meta name="description" content="Velo 编程语言，简洁的缩进语法、原生编译和浏览器 WebAssembly。下载 Velo Studio，试跑示例，查阅中文教程与标准库 API。">
-<title>Velo 5.0 LTS 正式发布 · 编程语言与游戏开发工具</title><link rel="icon" type="image/svg+xml" href="/brand/velo-icon.svg">
+<title>Velo {{edition}} {{headline}} · 编程语言与游戏开发工具</title><link rel="icon" type="image/svg+xml" href="/brand/velo-icon.svg">
 <link rel="stylesheet" href="/src/site.css">
 </head>
 <body data-page="home">
@@ -20,10 +20,10 @@
   <canvas id="light" aria-hidden="true"></canvas>
   <div class="wrap stage">
     <div class="hero-copy">
-      <a class="release-tag" href="#release"><b></b> 5.0.0 · 长期支持版 <i data-icon="arrow-right"></i></a>
-      <h1>Velo <span>5.0 LTS</span><br>正式发布</h1>
+      <a class="release-tag" href="#release"><b></b> {{version}} · {{channel}} <i data-icon="arrow-right"></i></a>
+      <h1>Velo <span>{{edition}}</span><br>{{headline}}</h1>
       <p>用简洁的缩进语法写算法、做数据处理、开发游戏。<br>从第一行代码，到能在桌面和浏览器里玩的作品。</p>
-      <div class="ctas"><a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio 5.0 (.exe)</a>
+      <div class="ctas"><a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio {{series}} (.exe)</a>
       <a class="button secondary" href="/learn/"><i data-icon="play"></i>从零开始学</a></div>
       <div class="filemeta"><i data-icon="windows"></i>Windows x64 <span>·</span> <span class="size">{{setup-size}}</span> <span>·</span> <button data-sha="setup">SHA-256 <i data-icon="copy"></i></button><a href="#release">下载中心</a></div>
       <a class="hero-game" href="/play/#defender"><i data-icon="play"></i> 在线试玩 Velo Defender V · 长夜守望 <i data-icon="arrow-right"></i></a>
@@ -44,7 +44,7 @@
   <p id="bench-intro" class="desc"></p>
   <div class="chart-shell"><div id="legend"></div><div id="chart" aria-live="polite">正在读取实测样本…</div></div>
   <div class="annotation"><span id="machine"></span><a href="/benchmarks/v5_results.json" download>原始样本 JSON <i data-icon="download"></i></a></div>
-  <a class="jump source-pack" href="/benchmarks/velo-benchmarks-5.0.0.zip" download>下载复现源码与脚本 <i data-icon="download"></i></a><details id="method"><summary>测试方法与复现命令</summary><div>
+  <a class="jump source-pack" href="/benchmarks/{{benchmark}}" download>下载复现源码与脚本 <i data-icon="download"></i></a><details id="method"><summary>测试方法与复现命令</summary><div>
     <p id="methods"></p><p>解压复现源码，在根目录打开 PowerShell 7。请把 C:\Velo 替换为包含 velo.exe 的工具链目录。对照工具缺失的实现会标注为未运行。复现时请使用可信输入，<code>--fast</code> 会省略部分数组边界检查。</p>
     <div class="codeblock"><div class="codebar">PowerShell<button data-copy-code>复制</button></div><pre><code>.\benchmarks\v4_arena\run.ps1 -Lts -Tools C:\Velo</code></pre></div>
     <p>矩阵项包括解析 524,288 个数的时间。常规 C++ 直接读取双精度数，手调版先读整数再转换。不同机器上的结果会变化，不能把整段程序的差距当成矩阵内核的速度差。</p>
@@ -78,7 +78,7 @@
   <div class="section-head"><div><div class="eyebrow"><i data-icon="download"></i> DOWNLOADS</div><h2>下载中心</h2></div>
   <a class="jump" id="github-repo" href="{{source}}"><i data-icon="code"></i> GitHub 源码 <i data-icon="arrow-right"></i></a></div>
   <div class="release-links">
-    <a id="tag" href="{{tag}}">GitHub Releases · v5.0.0</a>
+    <a id="tag" href="{{tag}}">GitHub Releases · v{{version}}</a>
     <a id="changelog" href="{{changelog}}"><i data-icon="download"></i>更新日志</a>
     <a id="checksums" href="{{checksums}}"><i data-icon="download"></i>SHA-256 校验清单</a>
   </div>
@@ -110,7 +110,7 @@
   <div><div class="eyebrow"><i data-icon="monitor"></i> VELO STUDIO</div><h2>打开就能写，<br>按下 F11 就能跑</h2>
     <p>从单文件练习到多模块工程，在同一个窗口里编辑、调试和测试。</p>
     <ul><li>内置编译器、语言服务与标准库</li><li>F11 编译运行，F5 断点调试</li><li>多组样例对拍，查看差异、耗时和内存</li></ul>
-    <a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio 5.0 (.exe)</a>
+    <a class="button main" data-download><i data-icon="download"></i>下载 Velo Studio {{series}} (.exe)</a>
   </div>
   <a class="screenshot" href="/studio.jpg" target="_blank" rel="noopener" aria-label="查看 Velo Studio 实机截图大图"><img loading="lazy" src="/studio.jpg" width="1363" height="873" alt="Velo Studio 正在编辑并运行斐波那契数列，左侧列出函数，底部显示输出和退出码"></a>
 </div></section>

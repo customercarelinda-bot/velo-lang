@@ -1,6 +1,6 @@
 # Velo v4 跨语言实测
 
-当前官网采用 [Velo 5.0.0 LTS 实测报告](../V5_ARENA_REPORT.md)。复现新版本时请使用 [LTS 指南](LTS.md)中的 `-Lts` 选项。下文保留 v4 历史报告的操作方法。
+仓库提供 [Velo 5.x 实测报告](../V5_ARENA_REPORT.md)。复现新版本时请使用 [LTS 指南](LTS.md)中的 `-Lts` 选项。下文保留 v4 历史报告的操作方法。
 
 [本机报告](../V4_BENCHMARK_REPORT.md) · [网站 JSON](../v4_results.json) · [调优前样本](baseline.json) · [首轮复测](intermediate.json) · [剖析与调优](TUNING.md)
 

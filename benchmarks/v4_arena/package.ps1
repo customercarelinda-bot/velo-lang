@@ -3,10 +3,12 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot '../..')
 try {
+    . (Join-Path $PSScriptRoot 'version.ps1')
+    $version = Get-ArenaReleaseVersion
     $data = Get-Content -Raw -LiteralPath benchmarks/v5_results.json | ConvertFrom-Json -AsHashtable
-    if ($data.release -ne '5.0.0' -or $data.compilers.velo -ne 'velo 5.0.0' -or
+    if ($data.release -cne $version -or $data.compilers.velo -cne "velo $version" -or
         $data.cases.Count -ne 6 -or $data.runs -ne 10 -or $data.warmups -ne 3) {
-        throw 'Expected six release measurements from velo 5.0.0'
+        throw "Expected six release measurements from velo $version"
     }
     if ($data.toolchain_sha256.Count -lt 2 -or ($data.toolchain_sha256.Values -cnotmatch '^[0-9a-f]{64}$')) {
         throw 'Missing compiler or runtime fingerprint'
@@ -23,6 +25,7 @@ try {
         'benchmarks/v4_arena/LTS.md'
         'benchmarks/v4_arena/package.ps1'
         'benchmarks/v4_arena/run.ps1'
+        'benchmarks/v4_arena/version.ps1'
         'benchmarks/v4_arena/src/input.rs'
         'benchmarks/v4_arena/src/main.rs'
         'benchmarks/v4_arena/src/meter.rs'
@@ -66,11 +69,11 @@ try {
             $entry.LastWriteTime = [DateTimeOffset]::UnixEpoch.AddYears(30)
             $writer = [IO.StreamWriter]::new($entry.Open())
             try {
-                $writer.Write("# Velo 5.0.0 LTS 性能实验室`n`n[如何复现](benchmarks/v4_arena/LTS.md) · [实测报告](benchmarks/V5_ARENA_REPORT.md) · [原始样本](benchmarks/v5_results.json)`n")
+                $writer.Write("# Velo $version 性能实验室`n`n[如何复现](benchmarks/v4_arena/LTS.md) · [实测报告](benchmarks/V5_ARENA_REPORT.md) · [原始样本](benchmarks/v5_results.json)`n")
             } finally { $writer.Dispose() }
         } finally { $zip.Dispose() }
         $dir = New-Item -ItemType Directory -Path target/bench47 -Force
-        $dest = Join-Path $dir.FullName 'velo-benchmarks-5.0.0.zip'
+        $dest = Join-Path $dir.FullName "velo-benchmarks-$version.zip"
         [IO.File]::WriteAllBytes($dest, $bytes.ToArray())
         Get-FileHash -LiteralPath $dest
     } finally { $bytes.Dispose() }

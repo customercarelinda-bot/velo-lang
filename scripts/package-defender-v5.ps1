@@ -7,6 +7,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. "$PSScriptRoot/release-version.ps1"
+$version = Get-VeloReleaseVersion
 . (Join-Path $root 'apps/velo-studio/scripts/release-paths.ps1')
 $toolsDir = [IO.Path]::GetFullPath($Tools, $root)
 $destination = [IO.Path]::GetFullPath($Out, $root)
@@ -34,7 +36,7 @@ try {
     foreach ($name in 'velo_play.js','velo_play_bg.wasm') {
         Copy-Item -LiteralPath "$toolsDir/web-runtime/$name" -Destination "$work/web-runtime"
     }
-    if ((& $compiler --version) -cne 'velo 5.0.0' -or $LASTEXITCODE) { throw 'Expected Velo 5.0.0' }
+    if ((& $compiler --version) -cne "velo $version" -or $LASTEXITCODE) { throw "Expected Velo $version" }
     foreach ($item in 'velo.toml','app.ico','README.md','assets','src','tools') {
         Copy-Item -LiteralPath "$root/examples/games/velo_defender_5/$item" -Destination $game -Recurse
     }

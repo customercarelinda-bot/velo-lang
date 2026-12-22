@@ -4,6 +4,9 @@ import { chromium } from 'playwright-core'
 import { join } from 'node:path'
 import { preview } from 'vite'
 import { verifyDefender } from './defender.mjs'
+import { siteDir } from './release.mjs'
+
+process.chdir(siteDir)
 
 
 const executablePath = process.env.VELO_CHROMIUM || [
@@ -34,7 +37,7 @@ async function play(browser,origin,mobile) {
     }
   })
   const errors = []
-  page.setDefaultTimeout(20000)
+  page.setDefaultTimeout(process.env.CI ? 60000 : 20000)
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{ if (m.type()==='error') errors.push(m.text()) })
   page.on('response',r=>{ if (r.status()>=400) errors.push([r.status(),r.url()]) })
@@ -121,7 +124,10 @@ const remote=process.env.VELO_SITE_ORIGIN
 const server=remote?null:await preview({preview:{host:'127.0.0.1',port:0,open:false}})
 let browser
 try {
-  browser=await chromium.launch({executablePath,headless:true})
+  // Hosted Windows workers may have no physical GPU. Keep both real WebGL2
+  // and WebGPU paths available through Chromium's software rasterizer.
+  const args=process.env.CI ? ['--enable-unsafe-swiftshader','--use-angle=swiftshader'] : []
+  browser=await chromium.launch({executablePath,headless:true,args})
   const origin=remote?new URL(remote).origin:'http://127.0.0.1:'+server.httpServer.address().port
   for (const mobile of [false,true]) await play(browser,origin,mobile)
 } finally {

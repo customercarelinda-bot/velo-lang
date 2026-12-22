@@ -207,12 +207,13 @@ fn detail(out: &mut String, case: &Value) {
 }
 
 pub fn render(data: &Value) -> String {
-    let lts = data["release"] == "5.0.0";
-    let mut out = String::from(if lts {
-        "# Velo 5.0.0 LTS 跨语言性能实测\n\n"
+    let lts = data["release"].is_string();
+    let mut out = if let Some(version) = data["release"].as_str() {
+        let channel = if version.contains("-rc.") { "RC" } else { "LTS" };
+        format!("# Velo {version} {channel} 跨语言性能实测\n\n")
     } else {
-        "# Velo v4 · 跨语言运行速度与代码长度实测\n\n"
-    });
+        String::from("# Velo v4 · 跨语言运行速度与代码长度实测\n\n")
+    };
     if data["generated_at"].is_string() {
         writeln!(out, "测试开始于 {}。\n", text(&data["generated_at"])).unwrap();
     }

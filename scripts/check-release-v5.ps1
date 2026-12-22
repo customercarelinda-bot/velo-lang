@@ -1,18 +1,21 @@
 #requires -Version 7.3
 # Verify the handoff, without changing the Git index or creating a tag.
 [CmdletBinding()]
-param([switch]$NetlifyZip)
+param([switch]$NetlifyZip, [switch]$ArtifactsOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot/release-version.ps1"
+$version = Get-VeloReleaseVersion
+if ($NetlifyZip -and $ArtifactsOnly) { throw 'Cannot package the website with -ArtifactsOnly' }
 $root = Split-Path -Parent $PSScriptRoot
-$release = Join-Path $root 'dist/release-v5.0.0'
+$release = Join-Path $root "dist/release-v$version"
 $site = Join-Path $root 'website/dist'
 $manifest = 'CHECKSUMS-SHA256.txt'
 $names = @(
-    'VeloStudio-Setup-5.0.0-x64.exe'
-    'VeloStudio-5.0.0-win64-portable.zip'
-    'velo-cli-5.0.0-x86_64-windows.zip'
-    'velo-lang-5.0.0.vsix'
+    "VeloStudio-Setup-$version-x64.exe"
+    "VeloStudio-$version-win64-portable.zip"
+    "velo-cli-$version-x86_64-windows.zip"
+    "velo-lang-$version.vsix"
     'CHANGELOG_V5.md'
 )
 Push-Location $root
@@ -26,21 +29,21 @@ try {
     if (Compare-Object $expected @(Get-Content -LiteralPath "$release/$manifest") -CaseSensitive) {
         throw 'Release SHA-256 mismatch'
     }
-    # The site now points at the matching GitHub Release. The Node gate checks
-    # those exact versioned links instead of looking for a second local copy.
+    # CI can check the six release assets before building the site.
     Push-Location "$root/website"
     try {
+        node scripts/check-public.mjs --release
+        if ($LASTEXITCODE) { throw 'Public file scan failed --release' }
+        Write-Host "All release checksums match for v$version."
+        if ($ArtifactsOnly) { return }
         node scripts/check.mjs
         if ($LASTEXITCODE) { throw 'Static site check failed' }
-        foreach ($scope in '--release','--site') {
-            node scripts/check-public.mjs $scope
-            if ($LASTEXITCODE) { throw "Public file scan failed $scope" }
-        }
+        node scripts/check-public.mjs --site
+        if ($LASTEXITCODE) { throw 'Public file scan failed --site' }
     } finally { Pop-Location }
-    Write-Host 'All release checksums match.'
     if ($NetlifyZip) {
-        $path = Join-Path $root 'dist/velo-lang-5.0.0-netlify.zip'
-        $temp = Join-Path $root ('dist/velo-lang-5.0.0-' + [guid]::NewGuid().ToString('N') + '.zip')
+        $path = Join-Path $root "dist/velo-lang-$version-netlify.zip"
+        $temp = Join-Path $root ("dist/velo-lang-$version-" + [guid]::NewGuid().ToString('N') + '.zip')
         $local = @(Get-ChildItem -LiteralPath $site -Recurse -File -Force)
         if ($local | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) {
             throw 'Linked file in website'
@@ -72,8 +75,8 @@ try {
     $state=git status --porcelain=v2 --branch --untracked-files=no
     if ($LASTEXITCODE) { throw 'Cannot determine current revision' }
     if ($state -contains '# branch.oid (initial)') { Write-Host 'Tag pending: no commit exists.'; return }
-    $existing=git tag --list v5.0.0
+    $existing=git tag --list "v$version"
     if ($existing) { Write-Host "Existing tag: $existing"; return }
     if (git status --porcelain) { Write-Host 'Tag pending: working tree has changes.'; return }
-    Write-Host 'Review HEAD before tagging: git tag -a v5.0.0 -m "Velo 5.0.0 LTS"'
+    Write-Host ('Review HEAD before tagging: git tag -a v{0} -m "Velo {0}"' -f $version)
 } finally { Pop-Location }

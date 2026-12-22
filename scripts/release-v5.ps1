@@ -4,11 +4,12 @@
 param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. "$PSScriptRoot/release-version.ps1"
+$version = Get-VeloReleaseVersion
 $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root 'dist'
-$version = '5.0.0'
 $outDir = Join-Path $dist "release-v$version"
-$work = Join-Path $root ("target/release47/" + [Guid]::NewGuid().ToString('N'))
+$work = Join-Path $root ("target/release-v$version/" + [Guid]::NewGuid().ToString('N'))
 $tools = Join-Path $root 'apps/velo-studio/src-tauri/resources/tools'
 $setup = "VeloStudio-Setup-$version-x64.exe"
 $portable = "VeloStudio-$version-win64-portable.zip"
@@ -39,14 +40,18 @@ foreach ($file in $setup,$portable) {
     $hash = (Get-Content -Raw -LiteralPath "$dist/$file.sha256").Trim().Split(' ')[0]
     if ((Get-VeloDigest "$dist/$file") -ne $hash) { throw "Invalid sidecar for $file" }
 }
-if ((Get-Item -LiteralPath "$dist/$setup").VersionInfo.ProductVersion -notlike "$version*") {
-    throw "Unexpected installer version"
+if ((Get-Item -LiteralPath "$dist/$setup").VersionInfo.ProductVersion -cne $version) {
+    throw "Expected installer version $version"
 }
 $vsix = [IO.Compression.ZipFile]::OpenRead("$dist/$extension")
 try {
     $reader = [IO.StreamReader]::new($vsix.GetEntry('extension/package.json').Open())
     try { $ext = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-    if ($ext.version -ne $version -or !$vsix.GetEntry('extension.vsixmanifest') -or $ext.license -ne 'MIT') {
+    $reader = [IO.StreamReader]::new($vsix.GetEntry('extension.vsixmanifest').Open())
+    try { $metadata = ([xml]$reader.ReadToEnd()).PackageManifest.Metadata } finally { $reader.Dispose() }
+    $preRelease = $metadata.SelectSingleNode('//*[@Id="Microsoft.VisualStudio.Code.PreRelease" and @Value="true"]')
+    if ($ext.version -cne $version -or $metadata.Identity.Version -cne $version -or
+        [bool]$preRelease -ne $version.Contains('-rc.') -or $ext.license -cne 'MIT') {
         throw 'Invalid VSIX'
     }
 } finally { $vsix.Dispose() }
@@ -81,11 +86,15 @@ try {
 Test-VeloPackedFiles "$work/packages/$cli" ''
 [IO.Compression.ZipFile]::ExtractToDirectory("$work/packages/$cli","$work/cli")
 $oldPath, $oldHome, $oldStdlib = $env:PATH, $env:VELO_HOME, $env:VELO_STDLIB
+$oldRuntime, $oldSysroot = $env:VELO_RT_LIB, $env:VELO_SYSROOT
 Push-Location $work
 try {
     $env:PATH = "$env:SystemRoot\System32"
     $env:VELO_HOME = $null
     $env:VELO_STDLIB = $null
+    # A developer or runner's overrides must not hide a broken packaged runtime.
+    $env:VELO_RT_LIB = $null
+    $env:VELO_SYSROOT = $null
     $compiler = "$work/cli/velo.exe"
     if ((& $compiler --version) -cne "velo $version" -or $LASTEXITCODE) { throw 'Unexpected CLI version' }
     $sample = Get-Content -Raw -LiteralPath "$root/website/lab/gallery/ai.vl"
@@ -99,6 +108,7 @@ try {
 } finally {
     Pop-Location
     $env:PATH, $env:VELO_HOME, $env:VELO_STDLIB = $oldPath, $oldHome, $oldStdlib
+    $env:VELO_RT_LIB, $env:VELO_SYSROOT = $oldRuntime, $oldSysroot
 }
 foreach ($name in $setup,$portable,$extension) {
     Copy-Item -LiteralPath "$dist/$name" -Destination "$work/packages/$name"

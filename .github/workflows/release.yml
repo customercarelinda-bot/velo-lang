@@ -1,0 +1,222 @@
+name: Velo release
+
+on:
+  push:
+    tags: ['v5.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: velo-release
+  queue: max
+
+jobs:
+  guard:
+    if: github.repository == 'customercarelinda-bot/velo-lang' && github.event.created && !github.event.deleted && !github.event.forced && github.ref_name != 'v5.0.0'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      preview: ${{ steps.tag.outputs.preview }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        run: node scripts/ci/guard.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  verify:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.guard.outputs.version }}
+
+  build:
+    needs: guard
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      VELO_RELEASE_VERSION: ${{ needs.guard.outputs.version }}
+      VELO_GITHUB_REPOSITORY: ${{ github.repository }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_RETRY: '5'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Prepare manifests, browser checks and benchmark tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/ci/version.mjs
+          npm.cmd --prefix editors/vscode ci --ignore-scripts --no-fund --no-audit
+          npm.cmd --prefix website ci --ignore-scripts --no-fund --no-audit
+          node website/scripts/check-public.mjs --index
+          Get-Command 7z.exe, python.exe
+          if (!(Get-Command g++.exe -ErrorAction SilentlyContinue)) {
+            choco install mingw -y --no-progress
+            'C:\ProgramData\mingw64\mingw64\bin' >> $env:GITHUB_PATH
+          }
+      - name: Install matching Wasm tools
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup target add wasm32-unknown-unknown
+          $version = '0.2.130'
+          $file = "wasm-bindgen-$version-x86_64-pc-windows-msvc.tar.gz"
+          Invoke-WebRequest "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$file" -OutFile "$env:RUNNER_TEMP/$file" -MaximumRetryCount 3
+          if ((Get-FileHash "$env:RUNNER_TEMP/$file").Hash -ne '844d23f1b56097549b936dd2e0d561fadebc1e8c9e985d5068b6b919654104ad') { throw 'Unexpected wasm-bindgen archive' }
+          tar -xf "$env:RUNNER_TEMP/$file" -C $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP/wasm-bindgen-$version-x86_64-pc-windows-msvc" >> $env:GITHUB_PATH
+      - name: Build toolchain, Studio installer and portable ZIP, verify both payloads
+        run: ./apps/velo-studio/scripts/package.ps1
+      - name: Build VSIX and CLI ZIP, test standalone tools and verify checksums
+        run: |
+          ./scripts/package-vsix.ps1 -Velo apps/velo-studio/src-tauri/resources/tools/velo.exe
+          ./scripts/release-v5.ps1
+          ./scripts/check-release-v5.ps1 -ArtifactsOnly
+      - name: Bundle Defender and run desktop regression
+        run: |
+          ./scripts/package-defender-v5.ps1 -Out dist/defender
+          ./scripts/test-defender.ps1 -Out dist/defender -SkipBuild -SkipWeb
+      - name: Run real comparisons with identical output checks
+        run: |
+          ./benchmarks/v4_arena/run.ps1 -Lts -Tools apps/velo-studio/src-tauri/resources/tools
+          cargo test --release --locked --manifest-path benchmarks/v4_arena/Cargo.toml --target-dir target/bench47/runner
+      - name: Build, verify and archive the site
+        run: |
+          $env:VELO_BIN = (Resolve-Path apps/velo-studio/src-tauri/resources/tools/velo.exe).Path
+          npm.cmd --prefix website run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/check-release-v5.ps1 -NetlifyZip
+      - name: Check responsive layout
+        run: npm.cmd --prefix website run test:layout
+      - name: Play the Wasm game in Chromium
+        run: npm.cmd --prefix website run test:defender
+      - name: Exercise offline API search
+        run: npm.cmd --prefix website run test:api
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: delivery-${{ github.run_id }}
+          path: |
+            dist/release-v${{ env.VELO_RELEASE_VERSION }}/
+            dist/velo-lang-${{ env.VELO_RELEASE_VERSION }}-netlify.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [guard, verify, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      previous: ${{ steps.create.outputs.previous }}
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+      PREVIEW: ${{ needs.guard.outputs.preview }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: delivery-${{ github.run_id }}
+          path: dist
+      - name: Create a new release only, never replace existing assets
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "dist/release-v$VERSION"
+          tr -d '\r' < CHECKSUMS-SHA256.txt | sha256sum --strict -c -
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          echo "previous=$latest" >> "$GITHUB_OUTPUT"
+          test "$latest" != "$GITHUB_REF_NAME"
+          test "$(printf '%s\n' "$latest" "v$VERSION" | sort -V | tail -1)" = "v$VERSION"
+          flags=(--latest)
+          if [[ "$PREVIEW" == true ]]; then flags=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "Velo $VERSION" --notes-file CHANGELOG_V5.md "${flags[@]}" \
+            "VeloStudio-Setup-$VERSION-x64.exe" "VeloStudio-$VERSION-win64-portable.zip" \
+            "velo-cli-$VERSION-x86_64-windows.zip" "velo-lang-$VERSION.vsix" \
+            CHANGELOG_V5.md CHECKSUMS-SHA256.txt
+
+  downloads:
+    needs: [guard, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+    steps:
+      - name: Check Latest independently of the upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.guard.outputs.preview == 'true' && needs.publish.outputs.previous || github.ref_name }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$EXPECTED"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: delivery-${{ github.run_id }}
+          path: dist
+      - name: Compare all six anonymous public downloads with the build
+        run: |
+          set -euo pipefail
+          cd "dist/release-v$VERSION"
+          for file in *; do
+            curl -fsSL --retry 5 --retry-all-errors --max-time 180 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file" -o "$RUNNER_TEMP/asset"
+            cmp "$file" "$RUNNER_TEMP/asset"
+            sha256sum "$file" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: [guard, downloads]
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      VELO_RELEASE_VERSION: ${{ needs.guard.outputs.version }}
+      VELO_GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: delivery-${{ github.run_id }}
+          path: dist
+      - name: Unpack the verified site
+        run: Expand-Archive -LiteralPath "dist/velo-lang-$env:VELO_RELEASE_VERSION-netlify.zip" -DestinationPath website/dist
+      - name: Deploy an isolated draft
+        id: draft
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: node scripts/ci/netlify.mjs draft
+      - run: npm.cmd --prefix website ci --ignore-scripts --no-fund --no-audit
+      - name: Verify public preview and downloads in Chromium
+        env:
+          VELO_SITE_ORIGIN: ${{ steps.draft.outputs.origin }}
+        run: npm.cmd --prefix website run test:release
+      - name: Publish the tested files for stable tags only
+        if: needs.guard.outputs.preview == 'false'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          DRAFT_ID: ${{ steps.draft.outputs.deploy }}
+          DRAFT_DIGEST: ${{ steps.draft.outputs.digest }}
+          PREVIOUS_ID: ${{ steps.draft.outputs.previous }}
+        run: node scripts/ci/netlify.mjs promote
+      - name: Verify production in Chromium
+        if: needs.guard.outputs.preview == 'false'
+        env:
+          VELO_SITE_ORIGIN: https://velo-lang.netlify.app
+        run: npm.cmd --prefix website run test:release
