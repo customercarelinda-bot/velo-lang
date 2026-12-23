@@ -1,0 +1,88 @@
+name: Retry Netlify RC preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Original Velo release run ID
+        required: true
+        type: string
+      site_sha256:
+        description: SHA-256 of the Netlify ZIP from the build log
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: velo-release
+  queue: max
+
+jobs:
+  preview:
+    if: github.repository == 'customercarelinda-bot/velo-lang' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      SOURCE_RUN: ${{ inputs.run_id }}
+      SITE_SHA256: ${{ inputs.site_sha256 }}
+      VELO_GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Require a published RC from this repository with verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:SOURCE_RUN -notmatch '\A[1-9][0-9]*\z' -or $env:SITE_SHA256 -notmatch '\A[0-9a-f]{64}\z') {
+            throw 'Expected the original release run ID and website ZIP SHA-256'
+          }
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          $path = "$repo/actions/runs/$env:SOURCE_RUN"
+          $run = gh api $path | ConvertFrom-Json
+          $tag = $run.head_branch
+          if ($run.path -cne '.github/workflows/release.yml' -or $run.event -cne 'push' -or
+              $run.status -cne 'completed' -or $tag -cnotmatch '\Av5\.[0-9]+\.[0-9]+-rc\.[0-9]+\z') {
+            throw 'Select a completed Velo release run for an RC tag'
+          }
+          if ((git rev-parse "refs/tags/$tag^{commit}") -cne $run.head_sha) { throw 'Tag changed' }
+          git merge-base --is-ancestor $run.head_sha HEAD
+          $release = gh api "$repo/releases/tags/$tag" | ConvertFrom-Json
+          $jobs = (gh api "$path/jobs" | ConvertFrom-Json).jobs
+          if (!$release.prerelease -or $release.draft -or $release.assets.Count -ne 6 -or
+              !($jobs | Where-Object { $_.name -ceq 'downloads' -and $_.conclusion -ceq 'success' })) {
+            throw 'Requires a public prerelease with successful download verification'
+          }
+          "VELO_RELEASE_VERSION=$($tag.Substring(1))" >> $env:GITHUB_ENV
+          "Source [$tag]($($run.html_url))" >> $env:GITHUB_STEP_SUMMARY
+          node --test scripts/ci/release.test.mjs
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: delivery-${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: dist
+      - name: Verify the original site archive
+        run: |
+          $zip = "dist/velo-lang-$env:VELO_RELEASE_VERSION-netlify.zip"
+          if ((Get-FileHash -LiteralPath $zip).Hash -ne $env:SITE_SHA256) { throw 'Website ZIP mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath website/dist
+      - name: Deploy an isolated draft
+        id: draft
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: node scripts/ci/netlify.mjs draft
+      - run: npm.cmd --prefix website ci --ignore-scripts --no-fund --no-audit
+      - name: Verify public preview and downloads in Chromium
+        env:
+          VELO_SITE_ORIGIN: ${{ steps.draft.outputs.origin }}
+        run: npm.cmd --prefix website run test:release

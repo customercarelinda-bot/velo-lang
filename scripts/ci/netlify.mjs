@@ -13,6 +13,14 @@ const production = 'https://' + domain
 const api = 'https://api.netlify.com/api/v1'
 const idPattern = /^[a-f0-9]{24}$/
 
+// Netlify can omit the draft flag. Require affirmative evidence before sending files.
+function checkPreview(info) {
+  assert(info.draft === undefined || info.draft === true, 'Netlify rejected draft mode')
+  if (info.context !== undefined) assert.equal(info.context, 'deploy-preview')
+  assert(!info.published_at, 'Netlify deploy already published')
+  return info.draft === true || info.context === 'deploy-preview'
+}
+
 function siteFiles(dir, tag) {
   const files = {}, paths = new Map()
   function walk(path) {
@@ -36,11 +44,13 @@ function siteFiles(dir, tag) {
 }
 
 export async function deploy(mode, env, dir, request = fetch) {
-  const tag = env.GITHUB_REF_NAME
+  const retry = env.GITHUB_EVENT_NAME === 'workflow_dispatch'
+  const tag = retry ? 'v' + env.VELO_RELEASE_VERSION : env.GITHUB_REF_NAME
   const {version, preview} = parseTag(tag)
   assert.equal(env.GITHUB_REPOSITORY, repository)
   assert.equal(version, env.VELO_RELEASE_VERSION)
   const draft = mode === 'draft'
+  if (retry) assert(env.GITHUB_REF === 'refs/heads/main' && preview && draft, 'Only RC previews may be retried')
   assert(draft || (mode === 'promote' && !preview), 'Only stable versions may change production')
   assert(env.NETLIFY_AUTH_TOKEN, 'Set NETLIFY_AUTH_TOKEN in GitHub Actions secrets, then re-run the failed deploy job')
   const {files, paths, digest} = siteFiles(dir, tag)
@@ -62,17 +72,26 @@ export async function deploy(mode, env, dir, request = fetch) {
     assert.equal(env.DRAFT_DIGEST, digest, 'Site files changed since preview')
     assert.match(env.DRAFT_ID, idPattern)
     const tested = await call('/deploys/' + env.DRAFT_ID)
-    assert(tested.site_id === site.id && tested.state === 'ready' && tested.draft === true)
+    assert(tested.site_id === site.id && tested.state === 'ready' && checkPreview(tested))
     const latest = await request('https://api.github.com/repos/' + repository + '/releases/latest',
       {signal:AbortSignal.timeout(15000)})
     assert(latest.ok && (await latest.json()).tag_name === tag, 'Refusing to promote a superseded release')
   }
-  const result = await call('/sites/' + site.id + '/deploys', 'POST',
+  const result = await call('/sites/' + site.id + '/deploys' + (draft ? '?draft=true' : ''), 'POST',
     JSON.stringify({draft, files, title:'Velo ' + tag + (draft ? ' preview' : '')}))
   assert.match(result.id, idPattern)
   assert.equal(result.site_id, site.id)
-  assert.equal(result.draft, draft)
   const path = '/deploys/' + result.id
+  if (draft) {
+    assert.notEqual(result.id, previous, 'Deploy ID must differ from production')
+    if (!checkPreview(result)) {
+      const details = await call(path)
+      assert.equal(details.site_id, site.id)
+      assert(checkPreview(details), 'Cannot confirm Netlify preview context')
+    }
+  } else {
+    assert(result.draft === false || (result.draft === undefined && result.context === 'production'))
+  }
   for (const hash of new Set(result.required ?? [])) {
     const key = paths.get(hash)
     assert(key, 'Unexpected digest in Netlify response')
@@ -81,6 +100,7 @@ export async function deploy(mode, env, dir, request = fetch) {
   for (let i = 0; i < 100; i++) {
     const state = await call(path)
     assert(!['error','failed','canceled'].includes(state.state), 'Netlify deploy failed')
+    if (draft) checkPreview(state)
     if (state.state === 'ready') {
       const now = (await getSite()).published_deploy.id
       if (draft) assert.equal(now, previous, 'Production changed during preview')
@@ -96,6 +116,7 @@ export async function deploy(mode, env, dir, request = fetch) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const output = await deploy(process.argv[2], process.env, 'website/dist')
+  console.log('Netlify', process.argv[2], output.origin, 'previous production', output.previous)
   for (const [k,v] of Object.entries(output)) appendFileSync(process.env.GITHUB_OUTPUT, k + '=' + v + '\n')
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, 'Netlify ' + process.argv[2] + ' ' + output.origin + '\n')
 }

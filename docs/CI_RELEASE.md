@@ -39,5 +39,6 @@ git push origin "refs/tags/$tag"
 
 - 在 [发布记录](https://github.com/customercarelinda-bot/velo-lang/actions/workflows/release.yml) 打开失败作业，查看第一个错误。临时网络问题或部署授权问题修复后选择 **Re-run failed jobs**。构建归档默认保留 14 天。
 - 如果 GitHub 发布成功而下载或部署失败，只重跑失败作业。全量重跑会被同名发行版检查拦截。生产网站有独立修改时先核对当前部署再处理。
+- 如果旧标签中的部署脚本需要修复，合入修复后可在 [Retry Netlify RC preview](https://github.com/customercarelinda-bot/velo-lang/actions/workflows/preview.yml) 选择从 `main` 运行。填写原发布记录 URL 末尾的运行编号，以及构建日志中 `Verified … site files` 后打印的 Netlify ZIP 的 SHA-256。请勿填写整个 Actions 归档的摘要。此入口只接受已完成公开下载核对的候选版，复用原有归档，只创建预览和执行浏览器验收，不会更新正式站、标签或 GitHub Release。
 - 如果上传中断，先检查 GitHub 是否已创建草稿或公开版本。需要改动源码时，提交修复并使用下一个新标签。不要移动标签或替换已发布文件。
 - 本地用 `node --test scripts/ci/release.test.mjs` 检查标签、清单和模拟部署行为。模拟测试不会访问 Netlify。
